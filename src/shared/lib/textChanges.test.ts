@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changedRanges, changedSpans, textBlocks, type TextSpan } from "./textChanges";
+import { changedBlockSpans, changedRanges, changedSpans, MAX_WORDS, textBlocks, type TextSpan } from "./textChanges";
 
 const words = (text: string, spans: TextSpan[]) => spans.map(([start, end]) => text.slice(start, end));
 const changed = (next: string, previous: string[], prompt: string[] = []) =>
@@ -70,6 +70,26 @@ describe("changedSpans", () => {
 
   it("marks a changed table cell within its row", () => {
     expect(changed("Apples\t6\tred", ["Apples\t5\tred"])).toEqual(["6"]);
+  });
+});
+
+describe("changedBlockSpans", () => {
+  it("marks a short revised block between unchanged neighbours", () => {
+    const previous = ["Subject: Hello", "Hi [Boss's name],", "I hope you had a good weekend."];
+    const next = ["Subject: Hello", "Hi Adrian,", "I hope you had a good weekend."];
+    const spans = changedBlockSpans(next, { previous, prompt: ["my boss is called adrian"] });
+    expect(next.map((text, index) => words(text, spans[index]))).toEqual([[], ["Adrian"], []]);
+  });
+
+  it("ignores a short block without anchored neighbours", () => {
+    const spans = changedBlockSpans(["Hi Adrian,"], { previous: ["Hi [Boss's name],"], prompt: [] });
+    expect(spans).toEqual([[]]);
+  });
+
+  it("skips texts above the word limit", () => {
+    const filler = "word ".repeat(MAX_WORDS);
+    const spans = changedBlockSpans(["tschau world"], { previous: ["hello world", filler], prompt: [] });
+    expect(spans).toEqual([[]]);
   });
 });
 
