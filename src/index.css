@@ -172,6 +172,22 @@
   color: #171717;
 }
 
+::highlight(chat-change) {
+  color: var(--color-emerald-600);
+}
+
+::highlight(chat-change-fade) {
+  color: color-mix(in oklab, var(--color-emerald-600) 50%, var(--color-neutral-900));
+}
+
+.dark ::highlight(chat-change) {
+  color: var(--color-emerald-400);
+}
+
+.dark ::highlight(chat-change-fade) {
+  color: color-mix(in oklab, var(--color-emerald-400) 50%, var(--color-neutral-200));
+}
+
 /* Global defaults belong in the base layer so component utilities can override them. */
 @layer base {
   html,

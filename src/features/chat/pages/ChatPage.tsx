@@ -25,6 +25,7 @@ import { groupRenderUnits, isToolOnlyMessage } from "@/features/chat/components/
 import { useChat } from "@/features/chat/hooks/useChat";
 import { useChatNavigate } from "@/features/chat/hooks/useChatNavigate";
 import { useSearchMessage } from "@/features/chat/hooks/useSearchMessage";
+import { useChangeHighlight } from "@/features/chat/hooks/useChangeHighlight";
 import { useDrawerExclusivity } from "@/features/chat/hooks/useDrawerExclusivity";
 import { useDrawerResize } from "@/features/chat/hooks/useDrawerResize";
 import { useSkills } from "@/features/skills/hooks/useSkills";
@@ -401,6 +402,7 @@ export function ChatPage() {
     navigationKey,
     goToTarget,
   );
+  useChangeHighlight(scrollElement, isResponding, chat?.id ?? routeChatId ?? "__draft__");
 
   // Set up navigation actions. Phones have no edge latches; the artifact and app
   // panels open from the composer's plus sheet instead.

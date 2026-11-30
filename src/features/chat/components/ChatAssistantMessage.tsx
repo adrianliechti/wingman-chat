@@ -1,9 +1,10 @@
 import { SubagentCard } from "./SubagentCard";
-import { AlertCircle, RotateCcw, Sparkles } from "lucide-react";
+import { AlertCircle, Highlighter, RotateCcw, Sparkles } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { ArtifactChip } from "@/features/artifacts/components/ArtifactChip";
 import { useArtifacts } from "@/features/artifacts/hooks/useArtifacts";
 import { useChatActions, useChatConversation, useChatRunState } from "@/features/chat/hooks/useChat";
+import { showChanges, useHasChanges } from "@/features/chat/hooks/useChangeHighlight";
 import { SkillChip } from "@/features/skills/components/SkillChip";
 import { useToolsContext } from "@/features/tools/hooks/useToolsContext";
 import { getConfig } from "@/shared/config";
@@ -216,6 +217,7 @@ export const ChatAssistantMessage = memo(function ChatAssistantMessage({
   // JS-driven hover (not CSS :hover) for the action bar — Safari leaves :hover
   // sticky after trackpad taps, so the buttons wouldn't reliably hide.
   const [hovered, setHovered] = useState(false);
+  const hasChanges = useHasChanges(message.id);
 
   // Files written during this turn (file tools + execute_script), surfaced as
   // clickable chips on the turn's completion message rather than auto-opening
@@ -438,6 +440,17 @@ export const ChatAssistantMessage = memo(function ChatAssistantMessage({
             <div className="flex items-center gap-2 shrink-0">
               <CopyButton markdown={textContent} className="h-4 w-4" />
               <ConvertButton markdown={textContent} className="h-4 w-4" />
+              {hasChanges && (
+                <button
+                  type="button"
+                  onClick={() => showChanges(message.id)}
+                  className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-400 dark:hover:text-neutral-300 transition-colors opacity-60 hover:opacity-100 p-2 -m-1"
+                  title="Show changes"
+                  aria-label="Show changes"
+                >
+                  <Highlighter className="h-4 w-4" />
+                </button>
+              )}
               {enableTTS && <PlayButton text={textContent} className="h-4 w-4" />}
             </div>
             {isLast && !isResponding && metadata.usage && <UsageInfo usage={metadata.usage} />}
