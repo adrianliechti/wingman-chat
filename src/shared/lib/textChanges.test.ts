@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changedBlockSpans, changedRanges, changedSpans, MAX_WORDS, textBlocks, type TextSpan } from "./textChanges";
+import { changedBlockSpans, changedRanges, MAX_WORDS, textBlocks, type TextSpan } from "./textChanges";
 
 const words = (text: string, spans: TextSpan[]) => spans.map(([start, end]) => text.slice(start, end));
 const changed = (next: string, previous: string[], prompt: string[] = []) =>
-  words(next, changedSpans(next, { previous, prompt }));
+  words(next, changedBlockSpans([next], { previous, prompt })[0]);
 
-describe("changedSpans", () => {
+describe("single block", () => {
   it("marks only the replaced word", () => {
     expect(changed("tschau world", ["hello world"])).toEqual(["tschau"]);
   });

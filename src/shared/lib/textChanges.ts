@@ -47,14 +47,12 @@ interface Source {
 
 function compare(source: string, next: string, nextWords: number): Match | null {
   const sourceWords = countWords(source);
-  if (!sourceWords || (2 * Math.min(sourceWords, nextWords)) / (sourceWords + nextWords) < MIN_SIMILARITY)
-    return null;
-  const match = diff(source, next, nextWords);
+  if (!sourceWords || (2 * Math.min(sourceWords, nextWords)) / (sourceWords + nextWords) < MIN_SIMILARITY) return null;
+  const match = diff(source, next, sourceWords + nextWords);
   return match.similarity >= MIN_SIMILARITY ? match : null;
 }
 
-function diff(source: string, next: string, nextWords: number): Match {
-  const total = countWords(source) + nextWords;
+function diff(source: string, next: string, totalWords: number): Match {
   let kept = 0;
   let offset = 0;
   const spans: TextSpan[] = [];
@@ -69,7 +67,7 @@ function diff(source: string, next: string, nextWords: number): Match {
     }
     offset = end;
   }
-  return { similarity: (2 * kept) / total, spans };
+  return { similarity: (2 * kept) / totalWords, spans };
 }
 
 /**
@@ -89,11 +87,6 @@ function bestMatch(sources: Source[], next: string, nextWords: number, containsM
   return best;
 }
 
-/** Spans of `next` that revise its most similar earlier block; none when nothing earlier is similar. */
-export function changedSpans(next: string, sources: ChangeSources): TextSpan[] {
-  return changedBlockSpans([next], sources)[0];
-}
-
 /**
  * Spans per block of a reply. A block too short to pass the similarity check is still
  * compared with the previous block between the ones its neighbours matched.
@@ -105,7 +98,9 @@ export function changedBlockSpans(blocks: string[], sources: ChangeSources): Tex
     words.reduce((sum, count) => sum + count, 0),
   );
   if (total > MAX_WORDS) return blocks.map(() => []);
-  const previous = sources.previous.flatMap((text, block) => segments(text).map((segment) => ({ text: segment, block })));
+  const previous = sources.previous.flatMap((text, block) =>
+    segments(text).map((segment) => ({ text: segment, block })),
+  );
   const prompt = sources.prompt.flatMap((text) => [...segments(text), ...quotations(text)]).map((text) => ({ text }));
   const matches = blocks.map((next, index) => {
     if (!words[index]) return null;
@@ -116,7 +111,8 @@ export function changedBlockSpans(blocks: string[], sources: ChangeSources): Tex
     const before = matches[index - 1]?.block;
     const after = matches[index + 1]?.block;
     if (!words[index] || before === undefined || after !== before + 2) return [];
-    return diff(sources.previous[before + 1], blocks[index], words[index]).spans;
+    const source = sources.previous[before + 1];
+    return diff(source, blocks[index], countWords(source) + words[index]).spans;
   });
 }
 

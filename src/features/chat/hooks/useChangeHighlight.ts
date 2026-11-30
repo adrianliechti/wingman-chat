@@ -11,7 +11,8 @@ const CLEAR_AT_MS = 7500;
 const changedMessages = new Set<string>();
 const listeners = new Set<() => void>();
 let timers: number[] = [];
-let replay: ((messageId: string) => void) | null = null;
+
+const supported = () => typeof Highlight !== "undefined" && !!CSS.highlights;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -49,11 +50,15 @@ export function useHasChanges(messageId: string | undefined) {
 }
 
 export function showChanges(messageId: string) {
-  replay?.(messageId);
+  if (!supported()) return;
+  const turn = findTurn(document, messageId);
+  if (!turn) return;
+  const ranges = changedRanges(turn.sources, turn.target);
+  if (ranges.length) flash(ranges);
 }
 
 /** A reply and the earlier text it may revise: the previous turn's replies and the prompt. */
-function findTurn(container: HTMLElement, messageId?: string) {
+function findTurn(container: ParentNode, messageId?: string) {
   const all = Array.from(
     container.querySelectorAll<HTMLElement>(
       '[data-message-id][data-role="user"], [data-message-id][data-role="assistant"]',
@@ -78,43 +83,28 @@ export function useChangeHighlight(container: HTMLElement | null, isResponding: 
   const respondingIn = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!container || typeof Highlight === "undefined" || !CSS.highlights) return;
-    const handler = (messageId: string) => {
-      const turn = findTurn(container, messageId);
-      if (!turn) return;
-      const ranges = changedRanges(turn.sources, turn.target);
-      if (ranges.length) flash(ranges);
-    };
-    replay = handler;
-    return () => {
-      if (replay === handler) replay = null;
-    };
-  }, [container]);
-
-  useEffect(() => {
     if (isResponding) {
       respondingIn.current = resetKey;
       return;
     }
     const finished = respondingIn.current === resetKey;
     respondingIn.current = null;
-    if (!finished || !container || typeof Highlight === "undefined" || !CSS.highlights) return;
+    if (!finished || !container || !supported()) return;
     const turn = findTurn(container);
     if (!turn) return;
 
-    let maxSettle: number | undefined;
     let settle: number | undefined;
-    let shown = false;
     const observer = new MutationObserver(() => {
       window.clearTimeout(settle);
       settle = window.setTimeout(show, SETTLE_MS);
     });
-    const show = () => {
-      if (shown) return;
-      shown = true;
+    const stop = () => {
       observer.disconnect();
       window.clearTimeout(settle);
       window.clearTimeout(maxSettle);
+    };
+    const show = () => {
+      stop();
       const ranges = changedRanges(turn.sources, turn.target);
       if (!ranges.length) return;
       if (turn.target.dataset.messageId) markChanged(turn.target.dataset.messageId);
@@ -122,12 +112,10 @@ export function useChangeHighlight(container: HTMLElement | null, isResponding: 
     };
     observer.observe(turn.target, { childList: true, characterData: true, subtree: true });
     settle = window.setTimeout(show, SETTLE_MS);
-    maxSettle = window.setTimeout(show, SETTLE_MAX_MS);
+    const maxSettle = window.setTimeout(show, SETTLE_MAX_MS);
 
     return () => {
-      observer.disconnect();
-      window.clearTimeout(settle);
-      window.clearTimeout(maxSettle);
+      stop();
       clearHighlight();
     };
   }, [container, isResponding, resetKey]);
