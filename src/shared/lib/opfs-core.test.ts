@@ -8,6 +8,52 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { storage: { getDirectory: async () => memory.root } });
 });
 
+describe("stale File snapshots", () => {
+  const stale = () => new DOMException("The file changed", "NotReadableError");
+
+  it("rereads text and JSON that a concurrent writer replaced after getFile", async () => {
+    memory.put("state.json", '{"head":1}');
+    let rewrites = 0;
+    memory.beforeSnapshotRead = async (path) => {
+      if (rewrites++ === 0) memory.put(path, '{"head":2}');
+    };
+    expect(await opfs.readJson("state.json")).toEqual({ head: 2 });
+    expect(rewrites).toBe(2);
+  });
+
+  it("reads a JSON file that a write has created but not yet filled as missing", async () => {
+    memory.put("state.json", "");
+    expect(await opfs.readJson("state.json")).toBeUndefined();
+  });
+
+  it("gives up after repeated stale reads", async () => {
+    const read = vi.fn(async () => {
+      throw stale();
+    });
+    await expect(opfs.retryStaleRead(read)).rejects.toThrow("The file changed");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a snapshot whose file was replaced mid-read and reports it missing once deleted", async () => {
+    memory.put("draft.txt", "before");
+    let reads = 0;
+    memory.beforeSnapshotRead = async (path) => {
+      if (reads++ > 0) return;
+      await memory.root.removeEntry(path);
+      throw new DOMException("Missing file", "NotFoundError");
+    };
+    expect(await opfs.readText("draft.txt")).toBeUndefined();
+  });
+
+  it("does not retry other errors", async () => {
+    const read = vi.fn(async () => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    await expect(opfs.retryStaleRead(read)).rejects.toThrow("Quota exceeded");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("OPFS writes", () => {
   it("serializes a directory deletion after an in-flight conditional file write", async () => {
     memory.put("agents/one/file.txt", "old");

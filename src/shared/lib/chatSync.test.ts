@@ -116,6 +116,47 @@ it("uploads and restores an already pending message that exceeded the old chat e
   ]);
 });
 
+it("unlocks and pulls while another tab rewrites each file between getFile and its read", async () => {
+  const dek = await generateStoreKey();
+  const device = { userId: "user", accountId: "user", dek };
+  const saved = chat();
+  await (await ChatSync.create(device)).saveChat(saved);
+  await vi.waitFor(async () => expect(await readJson("chats/chat/target.json")).toBeUndefined());
+  const events = vi
+    .mocked(api.appendEvents)
+    .mock.calls.flatMap(([, seq, frames]) => frames.map((frame, i) => ({ ...frame, seq: seq + i + 1 })));
+  vi.mocked(api.listChats).mockResolvedValue([{ id: "chat", headSeq: events.length, updated: "2026-01-02" }]);
+  vi.mocked(api.readEvents).mockResolvedValue(events);
+  const rewritten = new Set<string>();
+  memory.beforeSnapshotRead = async (path) => {
+    if (rewritten.has(path)) return;
+    rewritten.add(path);
+    memory.put(path, memory.files.get(path)!);
+  };
+
+  const restored = await (await ChatSync.create(device)).pull();
+
+  expect(rewritten).toContain("_sync/state.json");
+  expect(rewritten).toContain("chats/chat/history.jsonl");
+  expect(restored).toMatchObject([{ id: "chat", messages: saved.messages }]);
+  expect(await readJson("_sync/state.json")).toMatchObject({ heads: { chat: events.length } });
+});
+
+it("reads chat history that was rewritten between its checkpoint and full-log reads", async () => {
+  const dek = await generateStoreKey();
+  const saved = chat();
+  await (await ChatSync.create({ userId: "user", accountId: "user", dek })).saveChat(saved);
+  await vi.waitFor(async () => expect(await readJson("chats/chat/target.json")).toBeUndefined());
+  let reads = 0;
+  memory.beforeSnapshotRead = async (path) => {
+    if (path === "chats/chat/history.jsonl" && ++reads === 2) memory.put(path, memory.files.get(path)!);
+  };
+
+  const history = await readChatHistory("chat");
+  expect(history?.chat?.messages.map((message) => message.parts)).toEqual(saved.messages.map((m) => m.parts));
+  expect(reads).toBe(4);
+});
+
 it("keeps the pre-migration record when turning on backup converts an older chat", async () => {
   const legacy = {
     id: "chat",

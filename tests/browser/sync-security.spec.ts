@@ -10,7 +10,7 @@ async function expectStableSyncHeight(page: Page) {
     const before = (await card.boundingBox())!.height;
     await button.click();
     await expect(button).toBeDisabled();
-    await expect(card.getByText("Backing up changes", { exact: true })).toBeVisible();
+    await expect(card.getByText("Syncing your backup", { exact: true })).toBeVisible();
     expect((await card.boundingBox())!.height).toBe(before);
     await expect(button).toBeEnabled();
     expect((await card.boundingBox())!.height).toBe(before);

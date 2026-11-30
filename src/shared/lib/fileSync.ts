@@ -30,7 +30,7 @@ import {
   getRoot,
   type IndexEntry,
   onOpfsMutation,
-  readBlob,
+  readBytes,
   readFileMetadata,
   readJson,
   replaceFileIfUnchanged,
@@ -175,8 +175,15 @@ async function scanLocalTree(): Promise<Map<string, number>> {
       const path = dirPath ? `${dirPath}/${name}` : name;
       if (entry.kind === "file") {
         if (isExcluded(path)) continue;
-        const file = await (entry as FileSystemFileHandle).getFile();
-        out.set(path, file.lastModified);
+        try {
+          const file = await (entry as FileSystemFileHandle).getFile();
+          out.set(path, file.lastModified);
+        } catch (error) {
+          // Listed entries can vanish or be replaced by a concurrent writer before getFile().
+          if (!(error instanceof DOMException) || error.name !== "NotFoundError") throw error;
+          const meta = await readFileMetadata(path);
+          if (meta?.lastModified !== undefined) out.set(path, meta.lastModified);
+        }
       } else {
         // Traverse chat ancestors to reach workspace files without scanning logs/blobs.
         const chatAncestor = path === "chats" || /^chats\/[^/]+$/.test(path);
@@ -432,12 +439,11 @@ export class FileSync {
     try {
       const meta = await readFileMetadata(path);
       if (!meta || meta.size > BATCH_MAX_FILE_BYTES) return undefined;
-      const blob = await readBlob(path);
-      if (!blob || blob.size > BATCH_MAX_FILE_BYTES) return undefined;
+      const bytes = await readBytes(path);
+      if (!bytes || bytes.length > BATCH_MAX_FILE_BYTES) return undefined;
       const entry = this.state.entries[path];
       const id = entry?.id ?? (await fileIdFor(path));
       const header: FileHeader = { path, mtime: meta.lastModified ?? Date.now() };
-      const bytes = new Uint8Array(await blob.arrayBuffer());
       const cipher = await encryptFile(this.dek, header, bytes, this.accountId, id);
       return { path, id, entry, header, cipher };
     } catch {
@@ -775,14 +781,13 @@ export class FileSync {
       return;
     }
 
-    const blob = await readBlob(path);
-    if (!blob) return;
-    if (Math.max(meta.size, blob.size) > MAX_FILE_BYTES) {
+    const bytes = await readBytes(path);
+    if (!bytes) return;
+    if (Math.max(meta.size, bytes.length) > MAX_FILE_BYTES) {
       throw new FileTooLargeError(`${path} exceeds the 256 MiB backup limit.`);
     }
 
     const id = entry?.id ?? (await fileIdFor(path));
-    const bytes = new Uint8Array(await blob.arrayBuffer());
     const header: FileHeader = { path, mtime: meta.lastModified ?? Date.now() };
     const cipher = await encryptFile(this.dek, header, bytes, this.accountId, id);
 
@@ -893,8 +898,8 @@ export class FileSync {
       // An existing local collection index always merges — adopting the
       // remote copy wholesale would drop entries this device added.
       if (isCollectionIndex(header.path)) {
-        const localBlob = await readBlob(header.path);
-        const localEntries = localBlob ? parseIndex(new Uint8Array(await localBlob.arrayBuffer())) : null;
+        const localBytes = await readBytes(header.path);
+        const localEntries = localBytes ? parseIndex(localBytes) : null;
         const remoteEntries = parseIndex(bytes);
         if (localEntries && remoteEntries) {
           const merged = mergeIndexEntries(localEntries, remoteEntries);
@@ -949,8 +954,8 @@ export class FileSync {
       if (!this.state.entries[header.path]) {
         // An untracked local file older than the backup's copy is replaced;
         // keep its bytes in case the other device's clock ran ahead.
-        const existing = isSafePath(header.path) ? await readBlob(header.path) : undefined;
-        if (existing) await this.keepConflictedCopy(header.path, new Uint8Array(await existing.arrayBuffer()), bytes);
+        const existing = isSafePath(header.path) ? await readBytes(header.path) : undefined;
+        if (existing) await this.keepConflictedCopy(header.path, existing, bytes);
       }
       await this.writeLocal(
         header.path,

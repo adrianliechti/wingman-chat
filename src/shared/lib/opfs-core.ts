@@ -246,7 +246,8 @@ export function appendBlob(path: string, blob: Blob): Promise<void> {
  */
 export async function readJson<T>(path: string): Promise<T | undefined> {
   const text = await readText(path);
-  if (text === undefined) {
+  // A write creates the file empty before its bytes commit.
+  if (text === undefined || text === "") {
     return undefined;
   }
   try {
@@ -260,12 +261,35 @@ export async function readJson<T>(path: string): Promise<T | undefined> {
  * Read text content from a file.
  * Returns undefined if file doesn't exist.
  */
-export async function readText(path: string): Promise<string | undefined> {
-  const blob = await readBlob(path);
-  if (!blob) {
-    return undefined;
+export function readText(path: string): Promise<string | undefined> {
+  return retryStaleRead(async () => {
+    const blob = await readBlob(path);
+    if (!blob) {
+      return undefined;
+    }
+    return blob.text();
+  });
+}
+
+export function readBytes(path: string): Promise<Uint8Array | undefined> {
+  return retryStaleRead(async () => {
+    const blob = await readBlob(path);
+    return blob && new Uint8Array(await blob.arrayBuffer());
+  });
+}
+
+/** Re-run a read whose OPFS File snapshot was invalidated by a concurrent write. */
+export async function retryStaleRead<T>(read: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      // Chromium reports NotFoundError when the snapshot's file is replaced mid-read.
+      const stale =
+        error instanceof DOMException && (error.name === "NotReadableError" || error.name === "NotFoundError");
+      if (attempt >= attempts || !stale) throw error;
+    }
   }
-  return blob.text();
 }
 
 /**

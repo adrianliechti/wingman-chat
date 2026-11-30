@@ -11,6 +11,7 @@ import {
   readBlob,
   readFileMetadata,
   readJson,
+  retryStaleRead,
   upsertIndexEntry,
   writeJson,
   type IndexEntry,
@@ -225,7 +226,11 @@ export function encodeHistory(entries: LogEntry[], checkpoint: ChatCheckpoint): 
   return encodeLines(entries) + JSON.stringify({ type: "checkpoint", ...checkpoint }) + "\n";
 }
 
-export async function readChatHistory(id: string, known?: { head: number; chat: StoredChat }) {
+export function readChatHistory(id: string, known?: { head: number; chat: StoredChat }) {
+  return retryStaleRead(() => readChatHistoryOnce(id, known));
+}
+
+async function readChatHistoryOnce(id: string, known?: { head: number; chat: StoredChat }) {
   const file = await readBlob(chatHistoryPath(id));
   if (!file?.size) return undefined;
   // Check only the trailing checkpoint before deciding whether to replay a

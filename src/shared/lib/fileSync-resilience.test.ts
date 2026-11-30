@@ -132,6 +132,79 @@ it.each([
   expect(api.putFile).toHaveBeenCalledTimes(1);
 });
 
+it("backs up and restores while another tab rewrites each file between getFile and its read", async () => {
+  const key = await generateStoreKey();
+  await writeText("agents/uploaded.md", "local");
+  await writeText("agents/index.json", JSON.stringify([{ id: "local", updated: "2026-01-01" }]));
+  const restoredPath = "agents/older.md";
+  const restoredId = await idFor(restoredPath);
+  remote.set(restoredId, {
+    data: await encryptFile(
+      key,
+      { path: restoredPath, mtime: 2000 },
+      new TextEncoder().encode("remote"),
+      "alice",
+      restoredId,
+    ),
+    etag: "remote",
+  });
+  const indexId = await idFor("agents/index.json");
+  const remoteIndex = JSON.stringify([{ id: "remote", updated: "2026-01-02" }]);
+  remote.set(indexId, {
+    data: await encryptFile(
+      key,
+      { path: "agents/index.json", mtime: 2000 },
+      new TextEncoder().encode(remoteIndex),
+      "alice",
+      indexId,
+    ),
+    etag: "index",
+  });
+  await writeText(restoredPath, "untracked local copy");
+  memory.tickMtimes = true;
+  const rewritten = new Set<string>();
+  memory.beforeSnapshotRead = async (path) => {
+    if (rewritten.has(path)) return;
+    rewritten.add(path);
+    memory.put(path, memory.files.get(path)!);
+  };
+
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  sync.subscribeActivity((value) => (activity = value));
+  await sync.fullSync();
+
+  expect(activity.lastError).toBeNull();
+  expect([...rewritten]).toEqual(expect.arrayContaining(["agents/uploaded.md", "agents/index.json"]));
+  expect(await readText(restoredPath)).toBe("remote");
+  expect((await readJson<{ id: string }[]>("agents/index.json"))?.map((entry) => entry.id).sort()).toEqual([
+    "local",
+    "remote",
+  ]);
+  const uploaded = remote.get(await idFor("agents/uploaded.md"))!;
+  expect(
+    new TextDecoder().decode((await decryptFile(key, uploaded.data, "alice", await idFor("agents/uploaded.md"))).bytes),
+  ).toBe("local");
+});
+
+it("keeps reconciling when a listed file is replaced before the tree scan reads it", async () => {
+  const path = "agents/replaced.md";
+  await writeText(path, "contents");
+  let replaced = false;
+  memory.beforeRead = async (read) => {
+    if (read !== path || replaced) return;
+    replaced = true;
+    throw new DOMException("Missing file", "NotFoundError");
+  };
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: await generateStoreKey() });
+  sync.subscribeActivity((value) => (activity = value));
+
+  await sync.fullSync();
+
+  expect(replaced).toBe(true);
+  expect(activity.lastError).toBeNull();
+  expect(remote.has(await idFor(path))).toBe(true);
+});
+
 it("keeps a file pending without an error while the backend is busy, then retries", async () => {
   const path = "agents/busy.md";
   await writeText(path, "contents");

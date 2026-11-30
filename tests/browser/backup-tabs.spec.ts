@@ -7,6 +7,7 @@ import {
   filePath,
   fixture,
   matchesUpload,
+  pin,
   restore,
   sync,
   withRestoredBackup,
@@ -201,4 +202,104 @@ test("a stale peer deletes another tab's chat and directory without resurrecting
         single: undefined,
       });
   });
+});
+
+test("an OPFS File snapshot becomes unreadable once another tab rewrites the file", async ({ page }) => {
+  await page.goto(fixture);
+  const peer = await page.context().newPage();
+  await peer.goto(fixture);
+  await page.evaluate(() => window.syncSecurityE2E.save("race/snapshot.txt", "before"));
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("race");
+    (window as unknown as { snapshot: File }).snapshot = await (await dir.getFileHandle("snapshot.txt")).getFile();
+  });
+  await peer.evaluate(() => window.syncSecurityE2E.save("race/snapshot.txt", "after"));
+  const stale = await page.evaluate(() =>
+    (window as unknown as { snapshot: File }).snapshot.text().then(
+      () => "readable",
+      (error: DOMException) => error.name,
+    ),
+  );
+  expect(stale).toBe("NotReadableError");
+  expect(await page.evaluate(() => window.syncSecurityE2E.read("race/snapshot.txt"))).toBe("after");
+});
+
+test("restoring a backup succeeds while a second tab keeps rewriting the files being restored", async ({
+  page,
+  context,
+  backupServer,
+}) => {
+  const { user } = await connect(context, backupServer);
+  await enableBackup(page);
+  const paths = Array.from({ length: 12 }, (_, i) => `agents/race-${i}/AGENTS.md`);
+  await page.evaluate(async (paths) => {
+    for (const [i, path] of paths.entries()) {
+      await window.syncSecurityE2E.save(path, `backed up ${i}`);
+      await window.syncSecurityE2E.saveChat(`backed up chat ${i}`, `race-chat-${i}`);
+    }
+  }, paths);
+  await sync(page);
+
+  const device = await context.browser()!.newContext({ baseURL: new URL(page.url()).origin });
+  try {
+    await connect(device, backupServer, user);
+    const restoring = await device.newPage();
+    const readErrors: string[] = [];
+    restoring.on("console", (message) => {
+      if (/NotReadableError|NotFoundError|changed since it was read|could not be found/.test(message.text()))
+        readErrors.push(message.text());
+    });
+    await restoring.goto(fixture);
+    const writer = await device.newPage();
+    await writer.goto(fixture);
+    await writer.evaluate(async (paths) => {
+      for (const path of paths) await window.syncSecurityE2E.save(path, "seed");
+    }, paths);
+    const writes = writer.evaluate(async (paths) => {
+      const state = window as unknown as { stopWriting?: boolean };
+      let count = 0;
+      while (!state.stopWriting) {
+        await Promise.all(paths.map((path) => window.syncSecurityE2E.save(path, `writer ${count}`)));
+        count++;
+      }
+      return count;
+    }, paths);
+
+    await restoring.getByRole("button", { name: "Restore backup", exact: true }).click();
+    await restoring.getByLabel("PIN", { exact: true }).fill(pin);
+    await restoring.getByRole("button", { name: "Restore backup", exact: true }).click();
+    await expect(restoring.getByRole("button", { name: "Change PIN" })).toBeVisible();
+    await expect
+      .poll(() =>
+        restoring.evaluate(() =>
+          window.syncSecurityE2E
+            .readChat("race-chat-0")
+            .then(JSON.stringify)
+            .catch(() => ""),
+        ),
+      )
+      .toContain("backed up chat 0");
+    // Keep writing while the initial file restore runs; it cannot settle until the writes stop.
+    await restoring.waitForTimeout(3_000);
+    await writer.evaluate(() => {
+      (window as unknown as { stopWriting?: boolean }).stopWriting = true;
+    });
+    expect(await writes).toBeGreaterThan(0);
+    await sync(restoring);
+
+    expect(readErrors).toEqual([]);
+    const tracked = await restoring.evaluate(async () =>
+      Object.keys(JSON.parse((await window.syncSecurityE2E.read("_sync/files.json"))!).entries),
+    );
+    expect(tracked).toEqual(expect.arrayContaining(paths));
+    for (let i = 0; i < paths.length; i++) {
+      await expect
+        .poll(() =>
+          restoring.evaluate((id) => window.syncSecurityE2E.readChat(id).then(JSON.stringify), `race-chat-${i}`),
+        )
+        .toContain(`backed up chat ${i}`);
+    }
+  } finally {
+    await device.close();
+  }
 });

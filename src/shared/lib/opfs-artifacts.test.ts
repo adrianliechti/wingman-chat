@@ -5,6 +5,7 @@ import {
   listArtifactRevisionEntries,
   listArtifactRevisions,
   loadArtifactRevision,
+  readArtifact,
 } from "./opfs-artifacts";
 import { readJson, writeJson } from "./opfs-core";
 import { MemoryOpfs } from "./test-support/memoryOpfs";
@@ -23,6 +24,15 @@ function revision(
 beforeEach(() => {
   memory.reset();
   vi.stubGlobal("navigator", { storage: { getDirectory: async () => memory.root } });
+});
+
+it("rereads an artifact that another tab rewrote between getFile and its read", async () => {
+  memory.put("chats/chat/artifacts/notes.md", "before");
+  let rewrites = 0;
+  memory.beforeSnapshotRead = async (path) => {
+    if (rewrites++ === 0) memory.put(path, "after");
+  };
+  expect(await readArtifact("chat", "/notes.md")).toMatchObject({ content: "after" });
 });
 afterEach(() => vi.unstubAllGlobals());
 

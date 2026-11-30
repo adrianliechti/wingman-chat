@@ -341,6 +341,8 @@ test("a generated artifact can be saved to the project and read in another chat"
   await expect(page.getByRole("button", { name: "Close sidebar overlay" })).toBeHidden();
   await settings.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "New chat", exact: true }).click();
+  // Typing before the new chat renders would land in the previous chat's composer.
+  await expect(page.getByText("Report ready.", { exact: true })).toBeHidden();
   await composer(page).fill("Read the shared report");
   await composer(page).press("Enter");
   await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(3);

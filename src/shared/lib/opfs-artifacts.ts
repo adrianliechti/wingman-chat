@@ -15,6 +15,7 @@ import {
   listFiles,
   parsePath,
   readBlob,
+  retryStaleRead,
   readFileMetadata,
   readJson,
   writeBlob,
@@ -252,25 +253,27 @@ export async function readArtifact(
   }
   const fullPath = `chats/${chatId}/artifacts/${normalizedPath}`;
 
-  const blob = await readBlob(fullPath);
-  if (!blob) {
-    return undefined;
-  }
+  return retryStaleRead(async () => {
+    const blob = await readBlob(fullPath);
+    if (!blob) {
+      return undefined;
+    }
 
-  // Prefer our own inference over blob.type — OPFS doesn't preserve the
-  // MIME type we wrote; the browser re-infers it from the filename and may
-  // return legacy types (e.g. "application/x-javascript") that our
-  // isTextContentType check doesn't recognise, causing text files to be
-  // round-tripped through readAsDataURL and surfaced as data-URLs.
-  const contentType = inferContentType(path) || blob.type;
+    // Prefer our own inference over blob.type — OPFS doesn't preserve the
+    // MIME type we wrote; the browser re-infers it from the filename and may
+    // return legacy types (e.g. "application/x-javascript") that our
+    // isTextContentType check doesn't recognise, causing text files to be
+    // round-tripped through readAsDataURL and surfaced as data-URLs.
+    const contentType = inferContentType(path) || blob.type;
 
-  if (isBinaryContentType(contentType)) {
-    return { content: await blobToDataUrl(blob, contentType), contentType };
-  }
+    if (isBinaryContentType(contentType)) {
+      return { content: await blobToDataUrl(blob, contentType), contentType };
+    }
 
-  // Blob.text() strips a UTF-8 BOM. File tools must preserve it when editing.
-  const content = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await blob.arrayBuffer());
-  return { content, contentType };
+    // Blob.text() strips a UTF-8 BOM. File tools must preserve it when editing.
+    const content = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await blob.arrayBuffer());
+    return { content, contentType };
+  });
 }
 
 /**
