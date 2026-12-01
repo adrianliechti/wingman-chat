@@ -61,7 +61,7 @@ it("tracks descendant validity and custom Select accessibility after submitting"
               label: "Plan",
               value: { "@path": "/plan" },
               options: [{ value: "pro", label: "Pro" }],
-              checks: [required("/plan")],
+              "@checks": [required("/plan")],
             },
             {
               id: "notes",

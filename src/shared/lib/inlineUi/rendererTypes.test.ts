@@ -7,7 +7,7 @@ import type { BasicRenderers, WingmanRenderers } from "@/shared/ui/inlineUi/rend
 it("preserves resolved types instead of widening dynamic props to any", () => {
   expectTypeOf<BasicProps["Text"]["text"]>().toEqualTypeOf<string>();
   expectTypeOf<BasicProps["CheckBox"]["value"]>().toEqualTypeOf<boolean>();
-  expectTypeOf<BasicProps["TextField"]["value"]>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<BasicProps["TextField"]["value"]>().toEqualTypeOf<string>();
   expectTypeOf<BasicProps["ChoicePicker"]["value"]>().toEqualTypeOf<string[]>();
   expectTypeOf<BasicProps["Button"]["action"]>().toEqualTypeOf<() => Promise<void>>();
   expectTypeOf<BasicProps["Card"]["child"]>().toEqualTypeOf<ComponentNode>();

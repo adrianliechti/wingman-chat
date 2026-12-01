@@ -1,6 +1,7 @@
 import {
   ChatClient,
   stream as streamConnection,
+  type BoundInterruptBase,
   type ChatPersistedState,
   type ChatInterrupt,
 } from "@tanstack/ai-client";
@@ -50,5 +51,8 @@ export function chatSession(
 
 export function boundInterrupt(interrupt: ChatInterrupt) {
   if (interrupt.kind === "unbound") throw new Error("Expected a bound interrupt");
-  return interrupt;
+  return interrupt as BoundInterruptBase & {
+    kind: Exclude<ChatInterrupt["kind"], "unbound">;
+    resolveInterrupt: (response: unknown) => void;
+  };
 }

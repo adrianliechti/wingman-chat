@@ -54,6 +54,22 @@ export class GatewayTextAdapter<TModel extends OpenAIChatModel> extends OpenAITe
           }
         }
         receivedContent = true;
+        if (
+          chunk.type === EventType.RUN_FINISHED &&
+          (chunk.finishReason === "length" || chunk.finishReason === "content_filter")
+        ) {
+          const message = chunk.finishReason === "length" ? "max_output_tokens" : "content_filter";
+          yield {
+            type: EventType.RUN_ERROR,
+            model: chunk.model,
+            timestamp: chunk.timestamp,
+            message,
+            code: chunk.finishReason,
+            error: { message, code: chunk.finishReason },
+            ...(chunk.usage && { usage: chunk.usage }),
+          };
+          return;
+        }
         yield chunk;
       }
       if (!retry) return;

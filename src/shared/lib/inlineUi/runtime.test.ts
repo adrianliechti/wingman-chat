@@ -153,7 +153,7 @@ it.each(["delete", "replace", "dispose"])("ignores late action failures after a 
   ui.sync([first]);
   const node = getValue(ui.resolvers.get("fixture-Button")!.rootNode)!;
   const pending = (getValue(node.props).action as () => Promise<void>)();
-  expect(ui.onSubmit).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(ui.onSubmit).toHaveBeenCalledOnce());
   if (operation === "dispose") ui.dispose();
   else if (operation === "delete")
     ui.sync([first, block({ version: "1.0", deleteSurface: { surfaceId: "fixture-Button" } }, "delete")]);

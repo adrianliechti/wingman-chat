@@ -53,7 +53,7 @@ This complete example shows/hides drawing text locally:
 
 <!-- A2UI-CATALOG:START -->
 
-A2UI 1.0; SDK 0.15.0. Generated signatures; `?` means optional.
+A2UI 1.0; SDK 0.16.1. Generated signatures; `?` means optional.
 
 ### Basic catalog
 

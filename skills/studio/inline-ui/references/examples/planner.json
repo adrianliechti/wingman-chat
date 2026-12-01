@@ -8,14 +8,22 @@
       {
         "id": "root",
         "component": "Column",
-        "children": ["top", "form", "divider", "preview"]
+        "children": [
+          "top",
+          "form",
+          "divider",
+          "preview"
+        ]
       },
       {
         "id": "top",
         "component": "Row",
         "justify": "spaceBetween",
         "align": "center",
-        "children": ["heading", "icon"]
+        "children": [
+          "heading",
+          "icon"
+        ]
       },
       {
         "id": "heading",
@@ -33,7 +41,12 @@
         "id": "form",
         "component": "Form",
         "catalogId": "urn:wingman:inline-ui:catalog:1",
-        "children": ["fields", "guests", "activities", "extras"],
+        "children": [
+          "fields",
+          "guests",
+          "activities",
+          "extras"
+        ],
         "submit": "Share this plan",
         "action": {
           "event": {
@@ -52,7 +65,10 @@
         "component": "Grid",
         "catalogId": "urn:wingman:inline-ui:catalog:1",
         "columns": 2,
-        "children": ["title", "date"]
+        "children": [
+          "title",
+          "date"
+        ]
       },
       {
         "id": "title",
@@ -61,7 +77,7 @@
         "value": {
           "@path": "/title"
         },
-        "checks": [
+        "@checks": [
           {
             "condition": {
               "@call": "required",
@@ -90,7 +106,10 @@
         "component": "Grid",
         "catalogId": "urn:wingman:inline-ui:catalog:1",
         "columns": 2,
-        "children": ["seats", "venue"]
+        "children": [
+          "seats",
+          "venue"
+        ]
       },
       {
         "id": "seats",
@@ -155,7 +174,10 @@
         "id": "extras",
         "component": "Row",
         "justify": "spaceBetween",
-        "children": ["catering", "reminders"]
+        "children": [
+          "catering",
+          "reminders"
+        ]
       },
       {
         "id": "catering",
@@ -186,7 +208,13 @@
       {
         "id": "preview_content",
         "component": "Column",
-        "children": ["preview_label", "preview_title", "preview_place", "budget", "agenda"]
+        "children": [
+          "preview_label",
+          "preview_title",
+          "preview_place",
+          "budget",
+          "agenda"
+        ]
       },
       {
         "id": "preview_label",
@@ -221,7 +249,10 @@
         "component": "Grid",
         "catalogId": "urn:wingman:inline-ui:catalog:1",
         "columns": 2,
-        "children": ["cost", "perperson"]
+        "children": [
+          "cost",
+          "perperson"
+        ]
       },
       {
         "id": "cost",
@@ -274,7 +305,9 @@
         "catalogId": "urn:wingman:inline-ui:catalog:1",
         "title": "The shape of the day",
         "defaultOpen": true,
-        "children": ["timeline"]
+        "children": [
+          "timeline"
+        ]
       },
       {
         "id": "timeline",
@@ -305,7 +338,10 @@
       "date": "2026-11-04",
       "people": 18,
       "venue": "Lakeside studio",
-      "activities": ["Workshop", "Good food"],
+      "activities": [
+        "Workshop",
+        "Good food"
+      ],
       "catering": true,
       "reminders": true
     }

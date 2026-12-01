@@ -604,7 +604,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -648,7 +648,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -695,7 +695,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -739,7 +739,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -783,7 +783,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -817,7 +817,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -864,7 +864,7 @@
         "weight": { "type": "number" },
         "label": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
         "description": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -923,7 +923,7 @@
           "description": "Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function."
         },
         "submit": { "$ref": "#/$defs/DynamicString", "description": "Represents a string" },
-        "checks": {
+        "@checks": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -1197,7 +1197,8 @@
         }
       },
       "required": ["@call"],
-      "unevaluatedProperties": false
+      "unevaluatedProperties": false,
+      "returnType": "number"
     }
   },
   "$id": "urn:wingman:inline-ui:catalog:1",

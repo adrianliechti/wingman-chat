@@ -304,6 +304,7 @@ exports[`locks the published catalog schemas and generated references to registe
       "required": [
         "@call",
       ],
+      "returnType": "number",
       "type": "object",
       "unevaluatedProperties": false,
     },
@@ -471,17 +472,17 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Button": {
       "properties": {
-        "action": {
-          "$ref": "#/$defs/Action",
-          "description": "Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function.",
-        },
-        "checks": {
+        "@checks": {
           "description": "A list of validation check rules to perform on the component.",
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
           },
           "type": "array",
+        },
+        "action": {
+          "$ref": "#/$defs/Action",
+          "description": "Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function.",
         },
         "child": {
           "$ref": "#/$defs/Child",
@@ -542,7 +543,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "CheckBox": {
       "properties": {
-        "checks": {
+        "@checks": {
           "description": "A list of validation check rules to perform on the component.",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -580,7 +581,7 @@ exports[`locks the published catalog schemas and generated references to registe
     "ChoicePicker": {
       "description": "A component that allows selecting one or more options from a list.",
       "properties": {
-        "checks": {
+        "@checks": {
           "description": "A list of validation check rules to perform on the component.",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -712,7 +713,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "DateTimeInput": {
       "properties": {
-        "checks": {
+        "@checks": {
           "description": "A list of validation check rules to perform on the component.",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -1121,7 +1122,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Slider": {
       "properties": {
-        "checks": {
+        "@checks": {
           "description": "A list of validation check rules to perform on the component.",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -1248,7 +1249,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "TextField": {
       "properties": {
-        "checks": {
+        "@checks": {
           "description": "A list of validation check rules to perform on the component.",
           "items": {
             "$ref": "#/$defs/CheckRule",
@@ -1293,6 +1294,7 @@ exports[`locks the published catalog schemas and generated references to registe
       "required": [
         "id",
         "label",
+        "value",
         "component",
       ],
       "type": "object",
@@ -1792,7 +1794,7 @@ Examples:
         "args": {
           "properties": {
             "pattern": {
-              "description": "The regex pattern to match against.",
+              "description": "The regular expression to search for in the value. Uses the A2UI regex dialect: a portable subset of ECMAScript pattern syntax in Unicode mode with no flags. Matching is case-sensitive, '.' excludes line terminators, and '^' and '$' match only at the ends of the value. Backreferences, lookbehind, named groups and '\\p{...}' are not allowed. Patterns longer than 256 code points or that could backtrack catastrophically are rejected.",
               "type": "string",
             },
             "value": {
@@ -1883,7 +1885,7 @@ Example 1: Dynamic text form
           "value": {"@path": "/form/value"},
           "placeholder": "0.00",
           "variant": "number",
-          "checks": [
+          "@checks": [
             {
               "condition": {
                 "@call": "required",
@@ -2241,6 +2243,7 @@ exports[`locks the published catalog schemas and generated references to registe
       "required": [
         "@call",
       ],
+      "returnType": "number",
       "type": "object",
       "unevaluatedProperties": false,
     },
@@ -2567,7 +2570,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Checklist": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -2727,17 +2730,17 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Form": {
       "properties": {
-        "action": {
-          "$ref": "#/$defs/Action",
-          "description": "Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function.",
-        },
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
           },
           "maxItems": 20,
           "type": "array",
+        },
+        "action": {
+          "$ref": "#/$defs/Action",
+          "description": "Defines an interaction handler that can either trigger an agent-side event or execute a local renderer-side function.",
         },
         "children": {
           "$ref": "#/$defs/ChildList",
@@ -3081,7 +3084,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "MultiSelect": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -3202,7 +3205,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Radio": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -3272,7 +3275,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Segmented": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -3342,7 +3345,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Select": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -3412,7 +3415,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Stepper": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -3767,7 +3770,7 @@ exports[`locks the published catalog schemas and generated references to registe
     },
     "Toggle": {
       "properties": {
-        "checks": {
+        "@checks": {
           "items": {
             "$ref": "#/$defs/CheckRule",
             "description": "A single validation check rule applied to an input component. The condition function or path evaluates to a structured validation result object or a boolean (which is coerced to a validation result object).",
@@ -3915,468 +3918,7 @@ exports[`locks the published catalog schemas and generated references to registe
 }
 `;
 
-exports[`published SDK reference fixtures > processes 00_complex-layout.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "stretch",
-    "children": [
-      {
-        "id": "header",
-        "text": "# User Profile Form",
-        "type": "Text",
-      },
-      {
-        "align": "start",
-        "children": [
-          {
-            "id": "first_name",
-            "label": "First Name",
-            "placeholder": undefined,
-            "type": "TextField",
-            "value": undefined,
-            "weight": 1,
-          },
-          {
-            "id": "last_name",
-            "label": "Last Name",
-            "placeholder": undefined,
-            "type": "TextField",
-            "value": undefined,
-            "weight": 1,
-          },
-        ],
-        "id": "form_row",
-        "justify": "start",
-        "type": "Row",
-      },
-      {
-        "id": "footer",
-        "text": "Please fill out all fields.",
-        "type": "Text",
-        "variant": "caption",
-      },
-    ],
-    "id": "root",
-    "justify": "spaceBetween",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 00_formatted-text.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "stretch",
-    "children": [
-      {
-        "id": "input_field",
-        "label": "Type something:",
-        "placeholder": undefined,
-        "type": "TextField",
-        "value": undefined,
-        "variant": "shortText",
-      },
-      {
-        "id": "result_label",
-        "text": "Formatted output:",
-        "type": "Text",
-        "variant": "caption",
-      },
-      {
-        "id": "result_text",
-        "text": "You typed: ",
-        "type": "Text",
-        "variant": "body",
-      },
-    ],
-    "id": "root",
-    "justify": "start",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 00_incremental.json without adapting upstream messages 1`] = `
-[
-  {
-    "children": [
-      {
-        "children": [
-          {
-            "id": "rc_title",
-            "text": "The Golden Fork",
-            "type": "Text",
-          },
-          {
-            "id": "rc_subtitle",
-            "text": "Fine Dining & Spirits",
-            "type": "Text",
-          },
-          {
-            "id": "rc_address",
-            "text": "123 Gastronomy Lane",
-            "type": "Text",
-          },
-          {
-            "action": "<Action>",
-            "child": {
-              "id": "rc_button_label",
-              "text": "Book now",
-              "type": "Text",
-            },
-            "id": "rc_button",
-            "type": "Button",
-          },
-        ],
-        "id": "restaurant_card",
-        "type": "Column",
-      },
-      {
-        "children": [
-          {
-            "id": "rc_title",
-            "text": "Ocean's Bounty",
-            "type": "Text",
-          },
-          {
-            "id": "rc_subtitle",
-            "text": "Fresh Daily Seafood",
-            "type": "Text",
-          },
-          {
-            "id": "rc_address",
-            "text": "456 Shoreline Dr",
-            "type": "Text",
-          },
-          {
-            "action": "<Action>",
-            "child": {
-              "id": "rc_button_label",
-              "text": "Book now",
-              "type": "Text",
-            },
-            "id": "rc_button",
-            "type": "Button",
-          },
-        ],
-        "id": "restaurant_card",
-        "type": "Column",
-      },
-      {
-        "children": [
-          {
-            "id": "rc_title",
-            "text": "Pizzeria Roma",
-            "type": "Text",
-          },
-          {
-            "id": "rc_subtitle",
-            "text": "Authentic Wood-Fired Pizza",
-            "type": "Text",
-          },
-          {
-            "id": "rc_address",
-            "text": "789 Napoli Way",
-            "type": "Text",
-          },
-          {
-            "action": "<Action>",
-            "child": {
-              "id": "rc_button_label",
-              "text": "Book now",
-              "type": "Text",
-            },
-            "id": "rc_button",
-            "type": "Button",
-          },
-        ],
-        "id": "restaurant_card",
-        "type": "Column",
-      },
-      {
-        "children": [
-          {
-            "id": "rc_title",
-            "text": "Spice Route",
-            "type": "Text",
-          },
-          {
-            "id": "rc_subtitle",
-            "text": "Exotic Flavors from the East",
-            "type": "Text",
-          },
-          {
-            "id": "rc_address",
-            "text": "101 Silk Road St",
-            "type": "Text",
-          },
-          {
-            "action": "<Action>",
-            "child": {
-              "id": "rc_button_label",
-              "text": "Book now",
-              "type": "Text",
-            },
-            "id": "rc_button",
-            "type": "Button",
-          },
-        ],
-        "id": "restaurant_card",
-        "type": "Column",
-      },
-    ],
-    "id": "root",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 00_interactive-button.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "center",
-    "children": [
-      {
-        "id": "title",
-        "text": "Click the button below",
-        "type": "Text",
-        "variant": "body",
-      },
-      {
-        "action": "<Action>",
-        "child": {
-          "id": "button_label",
-          "text": "Click Me",
-          "type": "Text",
-        },
-        "id": "action_button",
-        "type": "Button",
-        "variant": "primary",
-      },
-    ],
-    "id": "root",
-    "justify": "center",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 00_row-layout.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "center",
-    "children": [
-      {
-        "id": "left_text",
-        "text": "Left Content",
-        "type": "Text",
-        "variant": "body",
-      },
-      {
-        "id": "right_text",
-        "text": "Right Content",
-        "type": "Text",
-        "variant": "caption",
-      },
-    ],
-    "id": "root",
-    "justify": "spaceBetween",
-    "type": "Row",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 00_simple-login-form.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "stretch",
-    "children": [
-      {
-        "id": "form_title",
-        "text": "## Login",
-        "type": "Text",
-      },
-      {
-        "id": "username_field",
-        "label": "Username",
-        "placeholder": undefined,
-        "type": "TextField",
-        "value": undefined,
-        "variant": "shortText",
-      },
-      {
-        "id": "password_field",
-        "label": "Password",
-        "placeholder": undefined,
-        "type": "TextField",
-        "value": undefined,
-        "variant": "obscured",
-      },
-      {
-        "action": "<Action>",
-        "child": {
-          "id": "submit_label",
-          "text": "Sign In",
-          "type": "Text",
-        },
-        "id": "submit_button",
-        "type": "Button",
-        "variant": "primary",
-      },
-    ],
-    "id": "root",
-    "justify": "start",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 00_simple-text.json without adapting upstream messages 1`] = `
-[
-  {
-    "id": "root",
-    "text": "# Hello, Minimal Catalog!",
-    "type": "Text",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 01_flight-status.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "stretch",
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "flight_indicator",
-                  "name": "send",
-                  "type": "Icon",
-                },
-                {
-                  "id": "flight_number",
-                  "text": "OS 87",
-                  "type": "Text",
-                },
-              ],
-              "id": "header_left",
-              "type": "Row",
-            },
-            {
-              "id": "date",
-              "text": "Mon, Dec 15",
-              "type": "Text",
-              "variant": "caption",
-            },
-          ],
-          "id": "header_row",
-          "justify": "spaceBetween",
-          "type": "Row",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "origin",
-              "text": "## Vienna",
-              "type": "Text",
-            },
-            {
-              "id": "arrow",
-              "text": "## →",
-              "type": "Text",
-            },
-            {
-              "id": "destination",
-              "text": "## New York",
-              "type": "Text",
-            },
-          ],
-          "id": "route_row",
-          "type": "Row",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "start",
-              "children": [
-                {
-                  "id": "departure_label",
-                  "text": "Departs",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "departure_time",
-                  "text": "10:15 AM",
-                  "type": "Text",
-                },
-              ],
-              "id": "departure_col",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "status_label",
-                  "text": "Status",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "status_value",
-                  "text": "On Time",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "status_col",
-              "type": "Column",
-            },
-            {
-              "align": "end",
-              "children": [
-                {
-                  "id": "arrival_label",
-                  "text": "Arrives",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "arrival_time",
-                  "text": "2:30 PM",
-                  "type": "Text",
-                },
-              ],
-              "id": "arrival_col",
-              "type": "Column",
-            },
-          ],
-          "id": "times_row",
-          "justify": "spaceBetween",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 02_email-compose.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes account-balance.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -4385,113 +3927,54 @@ exports[`published SDK reference fixtures > processes 02_email-compose.json with
           "align": "center",
           "children": [
             {
-              "id": "from_label",
-              "text": "FROM",
-              "type": "Text",
-              "variant": "caption",
+              "id": "account_icon",
+              "name": "payment",
+              "type": "Icon",
             },
             {
-              "id": "from_value",
-              "text": "alex@acme.com",
+              "id": "account_name",
+              "text": "Primary Checking",
               "type": "Text",
-              "variant": "body",
             },
           ],
-          "id": "from_row",
+          "id": "header",
           "type": "Row",
         },
         {
-          "align": "center",
-          "children": [
-            {
-              "id": "to_label",
-              "text": "TO",
-              "type": "Text",
-              "variant": "caption",
-            },
-            {
-              "id": "to_value",
-              "text": "jordan@acme.com",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "to_row",
-          "type": "Row",
+          "id": "balance",
+          "text": "$12,458.32",
+          "type": "Text",
         },
         {
-          "align": "center",
-          "children": [
-            {
-              "id": "subject_label",
-              "text": "SUBJECT",
-              "type": "Text",
-              "variant": "caption",
-            },
-            {
-              "id": "subject_value",
-              "text": "Q4 Revenue Forecast",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "subject_row",
-          "type": "Row",
+          "id": "updated",
+          "text": "Updated just now",
+          "type": "Text",
+          "variant": "caption",
         },
         {
           "id": "divider",
           "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "id": "greeting",
-              "text": "Hi Jordan,",
-              "type": "Text",
-              "variant": "body",
-            },
-            {
-              "id": "body_text",
-              "text": "Following up on our call. Please review the attached Q4 forecast and let me know if you have questions before the board meeting.",
-              "type": "Text",
-              "variant": "body",
-            },
-            {
-              "id": "closing",
-              "text": "Best,",
-              "type": "Text",
-              "variant": "body",
-            },
-            {
-              "id": "signature",
-              "text": "Alex",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "message",
-          "type": "Column",
         },
         {
           "children": [
             {
               "action": "<Action>",
               "child": {
-                "id": "send_btn_text",
-                "text": "Send email",
+                "id": "transfer_btn_text",
+                "text": "Transfer",
                 "type": "Text",
               },
-              "id": "send_btn",
+              "id": "transfer_btn",
               "type": "Button",
             },
             {
               "action": "<Action>",
               "child": {
-                "id": "discard_btn_text",
-                "text": "Discard",
+                "id": "pay_btn_text",
+                "text": "Pay Bill",
                 "type": "Text",
               },
-              "id": "discard_btn",
+              "id": "pay_btn",
               "type": "Button",
             },
           ],
@@ -4508,7 +3991,110 @@ exports[`published SDK reference fixtures > processes 02_email-compose.json with
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 03_calendar-day.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes advanced-form-validator.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "stretch",
+      "children": [
+        {
+          "id": "welcome_text",
+          "text": "Hello! Today is Monday, December 15.",
+          "type": "Text",
+        },
+        {
+          "id": "email_field",
+          "isValid": false,
+          "label": "Email Address",
+          "placeholder": undefined,
+          "type": "TextField",
+          "validationErrors": [
+            "Invalid email format",
+          ],
+          "validationResults": [
+            {
+              "code": "INVALID_EMAIL",
+              "message": "Invalid email format",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+          "value": "",
+        },
+        {
+          "id": "phone_field",
+          "isValid": false,
+          "label": "Phone Number",
+          "placeholder": undefined,
+          "type": "TextField",
+          "validationErrors": [
+            "Invalid phone format",
+          ],
+          "validationResults": [
+            {
+              "message": "Invalid phone format",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+          "value": "",
+        },
+        {
+          "id": "zip_field",
+          "isValid": false,
+          "label": "Zip Code",
+          "placeholder": undefined,
+          "type": "TextField",
+          "validationErrors": [
+            "Must be exactly 5 digits",
+          ],
+          "validationResults": [
+            {
+              "message": "Must be exactly 5 digits",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+          "value": "",
+        },
+        {
+          "id": "terms_checkbox",
+          "label": "I agree to the terms and conditions",
+          "type": "CheckBox",
+          "value": false,
+        },
+        {
+          "action": "<Action>",
+          "child": {
+            "id": "submit_btn_text",
+            "text": "Submit Registration",
+            "type": "Text",
+          },
+          "id": "submit_btn",
+          "isValid": false,
+          "type": "Button",
+          "validationErrors": [
+            "You must agree to terms AND provide either Email or Phone, plus a Zip code.",
+          ],
+          "validationResults": [
+            {
+              "message": "You must agree to terms AND provide either Email or Phone, plus a Zip code.",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes calendar-day.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -4637,936 +4223,7 @@ exports[`published SDK reference fixtures > processes 03_calendar-day.json witho
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 04_weather-current.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "align": "start",
-          "children": [
-            {
-              "id": "temp_high",
-              "text": "# 72°",
-              "type": "Text",
-            },
-            {
-              "id": "temp_low",
-              "text": "## 58°",
-              "type": "Text",
-            },
-          ],
-          "id": "temp_row",
-          "type": "Row",
-        },
-        {
-          "id": "location",
-          "text": "### Austin, TX",
-          "type": "Text",
-        },
-        {
-          "id": "description",
-          "text": "Clear skies with light breeze",
-          "type": "Text",
-          "variant": "caption",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "day_name",
-                  "text": "Tue",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "day_icon",
-                  "text": "☀️",
-                  "type": "Text",
-                },
-                {
-                  "id": "day_temp",
-                  "text": "74°",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "forecast_day_template",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "day_name",
-                  "text": "Wed",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "day_icon",
-                  "text": "☀️",
-                  "type": "Text",
-                },
-                {
-                  "id": "day_temp",
-                  "text": "76°",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "forecast_day_template",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "day_name",
-                  "text": "Thu",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "day_icon",
-                  "text": "⛅",
-                  "type": "Text",
-                },
-                {
-                  "id": "day_temp",
-                  "text": "71°",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "forecast_day_template",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "day_name",
-                  "text": "Fri",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "day_icon",
-                  "text": "☀️",
-                  "type": "Text",
-                },
-                {
-                  "id": "day_temp",
-                  "text": "73°",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "forecast_day_template",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "day_name",
-                  "text": "Sat",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "day_icon",
-                  "text": "☀️",
-                  "type": "Text",
-                },
-                {
-                  "id": "day_temp",
-                  "text": "75°",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "forecast_day_template",
-              "type": "Column",
-            },
-          ],
-          "id": "forecast_row",
-          "justify": "spaceAround",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 05_product-card.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "description": undefined,
-          "fit": "cover",
-          "id": "image",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=300&h=200&fit=crop",
-        },
-        {
-          "children": [
-            {
-              "id": "name",
-              "text": "Wireless Headphones Pro",
-              "type": "Text",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "stars",
-                  "text": "★★★★★",
-                  "type": "Text",
-                  "variant": "body",
-                },
-                {
-                  "id": "reviews",
-                  "text": "(2,847 reviews)",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "rating_row",
-              "type": "Row",
-            },
-            {
-              "align": "start",
-              "children": [
-                {
-                  "id": "price",
-                  "text": "$199.99",
-                  "type": "Text",
-                },
-                {
-                  "id": "original_price",
-                  "text": "$249.99",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "price_row",
-              "type": "Row",
-            },
-            {
-              "children": [
-                {
-                  "action": "<Action>",
-                  "child": {
-                    "id": "add_cart_btn_text",
-                    "text": "Add to Cart",
-                    "type": "Text",
-                  },
-                  "id": "add_cart_btn",
-                  "type": "Button",
-                  "variant": "primary",
-                },
-              ],
-              "id": "actions",
-              "type": "Row",
-            },
-          ],
-          "id": "details",
-          "type": "Column",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 06_music-player.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "description": undefined,
-          "fit": "cover",
-          "id": "album_art",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=300&h=300&fit=crop",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "song_title",
-              "text": "Blinding Lights",
-              "type": "Text",
-            },
-            {
-              "id": "artist",
-              "text": "The Weeknd",
-              "type": "Text",
-              "variant": "caption",
-            },
-          ],
-          "id": "track_info",
-          "type": "Column",
-        },
-        {
-          "id": "progress",
-          "label": undefined,
-          "max": 1,
-          "type": "Slider",
-          "value": 0.45,
-        },
-        {
-          "children": [
-            {
-              "id": "current_time",
-              "text": "1:48",
-              "type": "Text",
-              "variant": "caption",
-            },
-            {
-              "id": "total_time",
-              "text": "4:22",
-              "type": "Text",
-              "variant": "caption",
-            },
-          ],
-          "id": "time_row",
-          "justify": "spaceBetween",
-          "type": "Row",
-        },
-        {
-          "children": [
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "prev_btn_icon",
-                "name": "skipPrevious",
-                "type": "Icon",
-              },
-              "id": "prev_btn",
-              "type": "Button",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "play_btn_icon",
-                "name": "pause",
-                "type": "Icon",
-              },
-              "id": "play_btn",
-              "type": "Button",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "next_btn_icon",
-                "name": "skipNext",
-                "type": "Icon",
-              },
-              "id": "next_btn",
-              "type": "Button",
-            },
-          ],
-          "id": "controls",
-          "justify": "center",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 07_task-card.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "start",
-      "children": [
-        {
-          "id": "status_checkbox",
-          "label": "",
-          "type": "CheckBox",
-          "value": false,
-        },
-        {
-          "children": [
-            {
-              "id": "title",
-              "text": "Review pull request",
-              "type": "Text",
-            },
-            {
-              "id": "description",
-              "text": "Review and approve the authentication module changes.",
-              "type": "Text",
-              "variant": "body",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "enableDate": true,
-                  "enableTime": true,
-                  "id": "due_date_input",
-                  "label": "Due",
-                  "max": undefined,
-                  "min": undefined,
-                  "type": "DateTimeInput",
-                  "value": "2025-12-15T17:00:00Z",
-                },
-                {
-                  "id": "project",
-                  "text": "Backend",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "meta_row",
-              "type": "Row",
-            },
-          ],
-          "id": "content",
-          "type": "Column",
-        },
-        {
-          "id": "priority",
-          "name": "warning",
-          "type": "Icon",
-        },
-      ],
-      "id": "main_row",
-      "type": "Row",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 08_user-profile.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "description": undefined,
-          "fit": "cover",
-          "id": "header",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&h=150&fit=crop",
-          "variant": "avatar",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "name",
-              "text": "Sarah Chen",
-              "type": "Text",
-            },
-            {
-              "id": "username",
-              "text": "@sarahchen",
-              "type": "Text",
-              "variant": "caption",
-            },
-          ],
-          "id": "info",
-          "type": "Column",
-        },
-        {
-          "id": "bio",
-          "text": "Product Designer at Tech Co. Creating delightful experiences.",
-          "type": "Text",
-          "variant": "body",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "followers_count",
-                  "text": "12,400",
-                  "type": "Text",
-                },
-                {
-                  "id": "followers_label",
-                  "text": "Followers",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "followers_col",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "following_count",
-                  "text": "892",
-                  "type": "Text",
-                },
-                {
-                  "id": "following_label",
-                  "text": "Following",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "following_col",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "posts_count",
-                  "text": "347",
-                  "type": "Text",
-                },
-                {
-                  "id": "posts_label",
-                  "text": "Posts",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "posts_col",
-              "type": "Column",
-            },
-          ],
-          "id": "stats_row",
-          "justify": "spaceAround",
-          "type": "Row",
-        },
-        {
-          "action": "<Action>",
-          "child": {
-            "id": "follow_btn_text",
-            "text": "Follow",
-            "type": "Text",
-          },
-          "id": "follow_btn",
-          "type": "Button",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 09_login-form.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "title",
-              "text": "## Welcome back",
-              "type": "Text",
-            },
-            {
-              "id": "subtitle",
-              "text": "Sign in to your account",
-              "type": "Text",
-              "variant": "caption",
-            },
-          ],
-          "id": "header",
-          "type": "Column",
-        },
-        {
-          "checks": [
-            {
-              "condition": {
-                "@call": "required",
-                "args": {
-                  "value": {
-                    "@path": "/email",
-                  },
-                },
-              },
-              "message": "Email is required",
-            },
-            {
-              "condition": {
-                "@call": "email",
-                "args": {
-                  "value": {
-                    "@path": "/email",
-                  },
-                },
-              },
-              "message": "Please enter a valid email address",
-            },
-          ],
-          "id": "email_field",
-          "isValid": false,
-          "label": "Email",
-          "placeholder": undefined,
-          "type": "TextField",
-          "validationErrors": [
-            "Email is required",
-            "Please enter a valid email address",
-          ],
-          "validationResults": [
-            {
-              "message": "Email is required",
-              "severity": "error",
-              "valid": false,
-            },
-            {
-              "code": "INVALID_EMAIL",
-              "message": "Please enter a valid email address",
-              "severity": "error",
-              "valid": false,
-            },
-          ],
-          "value": "",
-        },
-        {
-          "checks": [
-            {
-              "condition": {
-                "@call": "required",
-                "args": {
-                  "value": {
-                    "@path": "/password",
-                  },
-                },
-              },
-              "message": "Password is required",
-            },
-            {
-              "condition": {
-                "@call": "length",
-                "args": {
-                  "min": 8,
-                  "value": {
-                    "@path": "/password",
-                  },
-                },
-              },
-              "message": "Password must be at least 8 characters long",
-            },
-          ],
-          "id": "password_field",
-          "isValid": false,
-          "label": "Password",
-          "placeholder": undefined,
-          "type": "TextField",
-          "validationErrors": [
-            "Password is required",
-            "Password must be at least 8 characters long",
-          ],
-          "validationResults": [
-            {
-              "message": "Password is required",
-              "severity": "error",
-              "valid": false,
-            },
-            {
-              "message": "Password must be at least 8 characters long",
-              "severity": "error",
-              "valid": false,
-            },
-          ],
-          "value": "",
-          "variant": "obscured",
-        },
-        {
-          "action": "<Action>",
-          "checks": [
-            {
-              "condition": {
-                "@call": "and",
-                "args": {
-                  "values": [
-                    {
-                      "@call": "email",
-                      "args": {
-                        "value": {
-                          "@path": "/email",
-                        },
-                      },
-                    },
-                    {
-                      "@call": "length",
-                      "args": {
-                        "min": 8,
-                        "value": {
-                          "@path": "/password",
-                        },
-                      },
-                    },
-                  ],
-                },
-              },
-              "message": "Please fix errors before signing in",
-            },
-          ],
-          "child": {
-            "id": "login_btn_text",
-            "text": "Sign in",
-            "type": "Text",
-          },
-          "id": "login_btn",
-          "isValid": false,
-          "type": "Button",
-          "validationErrors": [
-            "Please fix errors before signing in",
-          ],
-          "validationResults": [
-            {
-              "message": "Please fix errors before signing in",
-              "severity": "error",
-              "valid": false,
-            },
-          ],
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "id": "no_account",
-              "text": "Don't have an account?",
-              "type": "Text",
-              "variant": "caption",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "signup_link_text",
-                "text": "Sign up",
-                "type": "Text",
-              },
-              "id": "signup_link",
-              "type": "Button",
-            },
-          ],
-          "id": "signup_text",
-          "justify": "center",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 10_notification-permission.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "id": "icon",
-          "name": "check",
-          "type": "Icon",
-        },
-        {
-          "id": "title",
-          "text": "Enable notification",
-          "type": "Text",
-        },
-        {
-          "id": "description",
-          "text": "Get alerts for order status changes",
-          "type": "Text",
-          "variant": "body",
-        },
-        {
-          "children": [
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "yes_btn_text",
-                "text": "Yes",
-                "type": "Text",
-              },
-              "id": "yes_btn",
-              "type": "Button",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "no_btn_text",
-                "text": "No",
-                "type": "Text",
-              },
-              "id": "no_btn",
-              "type": "Button",
-            },
-          ],
-          "id": "actions",
-          "justify": "center",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 11_purchase-complete.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "id": "success_icon",
-          "name": "check",
-          "type": "Icon",
-        },
-        {
-          "id": "title",
-          "text": "## Purchase Complete",
-          "type": "Text",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "description": undefined,
-              "fit": "cover",
-              "id": "product_image",
-              "type": "Image",
-              "url": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=100&h=100&fit=crop",
-            },
-            {
-              "children": [
-                {
-                  "id": "product_name",
-                  "text": "Wireless Headphones Pro",
-                  "type": "Text",
-                },
-                {
-                  "id": "product_price",
-                  "text": "$199.99",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "product_info",
-              "type": "Column",
-            },
-          ],
-          "id": "product_row",
-          "type": "Row",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "delivery_icon",
-                  "name": "arrowForward",
-                  "type": "Icon",
-                },
-                {
-                  "id": "delivery_text",
-                  "text": "Arrives Dec 18 - Dec 20",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "delivery_row",
-              "type": "Row",
-            },
-            {
-              "children": [
-                {
-                  "id": "seller_label",
-                  "text": "Sold by:",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "seller_name",
-                  "text": "TechStore Official",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "seller_row",
-              "type": "Row",
-            },
-          ],
-          "id": "details_col",
-          "type": "Column",
-        },
-        {
-          "action": "<Action>",
-          "child": {
-            "id": "view_btn_text",
-            "text": "View Order Details",
-            "type": "Text",
-          },
-          "id": "view_btn",
-          "type": "Button",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 12_chat-message.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes chat-message.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -5699,7 +4356,97 @@ exports[`published SDK reference fixtures > processes 12_chat-message.json witho
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 13_coffee-order.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes child-list-template.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "stretch",
+      "children": [
+        {
+          "id": "title_text",
+          "text": "### Dynamic Item List",
+          "type": "Text",
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "id": "item_name",
+                  "text": "Apple",
+                  "type": "Text",
+                },
+                {
+                  "id": "qty_label",
+                  "text": " - Qty: ",
+                  "type": "Text",
+                },
+                {
+                  "id": "item_qty",
+                  "text": 10,
+                  "type": "Text",
+                },
+              ],
+              "id": "item_row",
+              "type": "Row",
+            },
+            {
+              "children": [
+                {
+                  "id": "item_name",
+                  "text": "Banana",
+                  "type": "Text",
+                },
+                {
+                  "id": "qty_label",
+                  "text": " - Qty: ",
+                  "type": "Text",
+                },
+                {
+                  "id": "item_qty",
+                  "text": 5,
+                  "type": "Text",
+                },
+              ],
+              "id": "item_row",
+              "type": "Row",
+            },
+            {
+              "children": [
+                {
+                  "id": "item_name",
+                  "text": "Cherry",
+                  "type": "Text",
+                },
+                {
+                  "id": "qty_label",
+                  "text": " - Qty: ",
+                  "type": "Text",
+                },
+                {
+                  "id": "item_qty",
+                  "text": 20,
+                  "type": "Text",
+                },
+              ],
+              "id": "item_row",
+              "type": "Row",
+            },
+          ],
+          "id": "item_list",
+          "type": "List",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes coffee-order.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -5892,1289 +4639,7 @@ exports[`published SDK reference fixtures > processes 13_coffee-order.json witho
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 14_sports-player.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "description": undefined,
-          "fit": "cover",
-          "id": "player_image",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=200&h=200&fit=crop",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "player_name",
-              "text": "Marcus Johnson",
-              "type": "Text",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "player_number",
-                  "text": "#23",
-                  "type": "Text",
-                },
-                {
-                  "id": "player_team",
-                  "text": "LA Lakers",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "player_details",
-              "type": "Row",
-            },
-          ],
-          "id": "player_info",
-          "type": "Column",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "stat1_value",
-                  "text": "28.4",
-                  "type": "Text",
-                },
-                {
-                  "id": "stat1_label",
-                  "text": "PPG",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "stat1",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "stat2_value",
-                  "text": "7.2",
-                  "type": "Text",
-                },
-                {
-                  "id": "stat2_label",
-                  "text": "RPG",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "stat2",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "stat3_value",
-                  "text": "6.8",
-                  "type": "Text",
-                },
-                {
-                  "id": "stat3_label",
-                  "text": "APG",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "stat3",
-              "type": "Column",
-            },
-          ],
-          "id": "stats_row",
-          "justify": "spaceAround",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 15_account-balance.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "account_icon",
-              "name": "payment",
-              "type": "Icon",
-            },
-            {
-              "id": "account_name",
-              "text": "Primary Checking",
-              "type": "Text",
-            },
-          ],
-          "id": "header",
-          "type": "Row",
-        },
-        {
-          "id": "balance",
-          "text": "$12,458.32",
-          "type": "Text",
-        },
-        {
-          "id": "updated",
-          "text": "Updated just now",
-          "type": "Text",
-          "variant": "caption",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "transfer_btn_text",
-                "text": "Transfer",
-                "type": "Text",
-              },
-              "id": "transfer_btn",
-              "type": "Button",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "pay_btn_text",
-                "text": "Pay Bill",
-                "type": "Text",
-              },
-              "id": "pay_btn",
-              "type": "Button",
-            },
-          ],
-          "id": "actions",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 16_workout-summary.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "workout_icon",
-              "name": "favorite",
-              "type": "Icon",
-            },
-            {
-              "id": "title",
-              "text": "### Workout Complete",
-              "type": "Text",
-            },
-          ],
-          "id": "header",
-          "type": "Row",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "duration_value",
-                  "text": "32:15",
-                  "type": "Text",
-                },
-                {
-                  "id": "duration_label",
-                  "text": "Duration",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "duration_col",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "calories_value",
-                  "text": "385",
-                  "type": "Text",
-                },
-                {
-                  "id": "calories_label",
-                  "text": "Calories",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "calories_col",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "distance_value",
-                  "text": "5.2 km",
-                  "type": "Text",
-                },
-                {
-                  "id": "distance_label",
-                  "text": "Distance",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "distance_col",
-              "type": "Column",
-            },
-          ],
-          "id": "metrics_row",
-          "justify": "spaceAround",
-          "type": "Row",
-        },
-        {
-          "id": "date",
-          "text": "Monday, Dec 15 'AMt' 7:30 AM",
-          "type": "Text",
-          "variant": "caption",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 17_event-detail.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "id": "title",
-          "text": "Product Launch Meeting",
-          "type": "Text",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "time_icon",
-              "name": "calendarToday",
-              "type": "Icon",
-            },
-            {
-              "id": "time_text",
-              "text": "Fri, Dec 19 • 2:00 PM - 3:30 PM",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "time_row",
-          "type": "Row",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "location_icon",
-              "name": "locationOn",
-              "type": "Icon",
-            },
-            {
-              "id": "location_text",
-              "text": "Conference Room A, Building 2",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "location_row",
-          "type": "Row",
-        },
-        {
-          "id": "description",
-          "text": "Review final product specs and marketing materials before the Q1 launch.",
-          "type": "Text",
-          "variant": "body",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "accept_btn_text",
-                "text": "Accept",
-                "type": "Text",
-              },
-              "id": "accept_btn",
-              "type": "Button",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "decline_btn_text",
-                "text": "Decline",
-                "type": "Text",
-              },
-              "id": "decline_btn",
-              "type": "Button",
-            },
-          ],
-          "id": "actions",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 18_track-list.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "playlist_icon",
-              "name": "play",
-              "type": "Icon",
-            },
-            {
-              "id": "playlist_name",
-              "text": "Focus Flow",
-              "type": "Text",
-            },
-          ],
-          "id": "header",
-          "type": "Row",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "track_num",
-                  "text": "1",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "description": undefined,
-                  "fit": "cover",
-                  "id": "track_art",
-                  "type": "Image",
-                  "url": "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=50&h=50&fit=crop",
-                },
-                {
-                  "children": [
-                    {
-                      "id": "track_title",
-                      "text": "Weightless",
-                      "type": "Text",
-                      "variant": "body",
-                    },
-                    {
-                      "id": "track_artist",
-                      "text": "Marconi Union",
-                      "type": "Text",
-                      "variant": "caption",
-                    },
-                  ],
-                  "id": "track_info",
-                  "type": "Column",
-                },
-                {
-                  "id": "track_duration",
-                  "text": "8:09",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "track_item_template",
-              "type": "Row",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "track_num",
-                  "text": "2",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "description": undefined,
-                  "fit": "cover",
-                  "id": "track_art",
-                  "type": "Image",
-                  "url": "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=50&h=50&fit=crop",
-                },
-                {
-                  "children": [
-                    {
-                      "id": "track_title",
-                      "text": "Clair de Lune",
-                      "type": "Text",
-                      "variant": "body",
-                    },
-                    {
-                      "id": "track_artist",
-                      "text": "Debussy",
-                      "type": "Text",
-                      "variant": "caption",
-                    },
-                  ],
-                  "id": "track_info",
-                  "type": "Column",
-                },
-                {
-                  "id": "track_duration",
-                  "text": "5:12",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "track_item_template",
-              "type": "Row",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "track_num",
-                  "text": "3",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "description": undefined,
-                  "fit": "cover",
-                  "id": "track_art",
-                  "type": "Image",
-                  "url": "https://images.unsplash.com/photo-1507838153414-b4b713384a76?w=50&h=50&fit=crop",
-                },
-                {
-                  "children": [
-                    {
-                      "id": "track_title",
-                      "text": "Ambient Light",
-                      "type": "Text",
-                      "variant": "body",
-                    },
-                    {
-                      "id": "track_artist",
-                      "text": "Brian Eno",
-                      "type": "Text",
-                      "variant": "caption",
-                    },
-                  ],
-                  "id": "track_info",
-                  "type": "Column",
-                },
-                {
-                  "id": "track_duration",
-                  "text": "6:45",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "track_item_template",
-              "type": "Row",
-            },
-          ],
-          "id": "tracks_list",
-          "type": "Column",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 19_software-purchase.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "id": "title",
-          "text": "### Purchase License",
-          "type": "Text",
-        },
-        {
-          "id": "product_name",
-          "text": "Design Suite Pro",
-          "type": "Text",
-        },
-        {
-          "id": "divider1",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "seats_label",
-                  "text": "Number of seats",
-                  "type": "Text",
-                  "variant": "body",
-                },
-                {
-                  "id": "seats_value",
-                  "text": "10 seats",
-                  "type": "Text",
-                },
-              ],
-              "id": "seats_row",
-              "justify": "spaceBetween",
-              "type": "Row",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "period_label",
-                  "text": "Billing period",
-                  "type": "Text",
-                  "variant": "body",
-                },
-                {
-                  "displayStyle": "chips",
-                  "id": "period_picker",
-                  "label": undefined,
-                  "options": [
-                    {
-                      "label": "Annual",
-                      "value": "annual",
-                    },
-                    {
-                      "label": "Monthly",
-                      "value": "monthly",
-                    },
-                  ],
-                  "type": "ChoicePicker",
-                  "value": [
-                    "annual",
-                  ],
-                  "variant": "mutuallyExclusive",
-                },
-              ],
-              "id": "period_row",
-              "justify": "spaceBetween",
-              "type": "Row",
-            },
-          ],
-          "id": "options",
-          "type": "Column",
-        },
-        {
-          "id": "divider2",
-          "type": "Divider",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "total_label",
-              "text": "#### Total",
-              "type": "Text",
-            },
-            {
-              "id": "total_value",
-              "text": "$1,188.00/year",
-              "type": "Text",
-            },
-          ],
-          "id": "total_row",
-          "justify": "spaceBetween",
-          "type": "Row",
-        },
-        {
-          "children": [
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "confirm_btn_text",
-                "text": "Confirm Purchase",
-                "type": "Text",
-              },
-              "id": "confirm_btn",
-              "type": "Button",
-            },
-            {
-              "action": "<Action>",
-              "child": {
-                "id": "cancel_btn_text",
-                "text": "Cancel",
-                "type": "Text",
-              },
-              "id": "cancel_btn",
-              "type": "Button",
-            },
-          ],
-          "id": "actions",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 20_restaurant-card.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "description": undefined,
-          "fit": "cover",
-          "id": "restaurant_image",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=300&h=150&fit=crop",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "restaurant_name",
-                  "text": "The Italian Kitchen",
-                  "type": "Text",
-                },
-                {
-                  "id": "price_range",
-                  "text": "$$$",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "name_row",
-              "justify": "spaceBetween",
-              "type": "Row",
-            },
-            {
-              "id": "cuisine",
-              "text": "Italian • Pasta • Wine Bar",
-              "type": "Text",
-              "variant": "caption",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "star_icon",
-                  "name": "star",
-                  "type": "Icon",
-                },
-                {
-                  "id": "rating",
-                  "text": "4.8",
-                  "type": "Text",
-                  "variant": "body",
-                },
-                {
-                  "id": "reviews",
-                  "text": "(2,847 reviews)",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "rating_row",
-              "type": "Row",
-            },
-            {
-              "children": [
-                {
-                  "id": "distance",
-                  "text": "0.8 mi",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "delivery_time",
-                  "text": "25-35 min",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "details_row",
-              "type": "Row",
-            },
-          ],
-          "id": "content",
-          "type": "Column",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 21_shipping-status.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "package_icon",
-              "name": "info",
-              "type": "Icon",
-            },
-            {
-              "id": "title",
-              "text": "### Package Status",
-              "type": "Text",
-            },
-          ],
-          "id": "header",
-          "type": "Row",
-        },
-        {
-          "id": "tracking_number",
-          "text": "Tracking: 1Z999AA10123456784",
-          "type": "Text",
-          "variant": "caption",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "step_icon",
-                  "name": "check",
-                  "type": "Icon",
-                },
-                {
-                  "id": "step_text",
-                  "text": "Order Placed",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "step_item_template",
-              "type": "Row",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "step_icon",
-                  "name": "check",
-                  "type": "Icon",
-                },
-                {
-                  "id": "step_text",
-                  "text": "Shipped",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "step_item_template",
-              "type": "Row",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "step_icon",
-                  "name": "send",
-                  "type": "Icon",
-                },
-                {
-                  "id": "step_text",
-                  "text": "Out for Delivery",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "step_item_template",
-              "type": "Row",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "step_icon",
-                  "name": "check",
-                  "type": "Icon",
-                },
-                {
-                  "id": "step_text",
-                  "text": "Delivered",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "step_item_template",
-              "type": "Row",
-            },
-          ],
-          "id": "steps_list",
-          "type": "Column",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "eta_icon",
-              "name": "calendarToday",
-              "type": "Icon",
-            },
-            {
-              "id": "eta_text",
-              "text": "Estimated delivery: Today by 8 PM",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "eta",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 22_credit-card.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "card_icon",
-              "name": "payment",
-              "type": "Icon",
-            },
-            {
-              "id": "card_type",
-              "text": "VISA",
-              "type": "Text",
-            },
-          ],
-          "id": "card_type_row",
-          "justify": "spaceBetween",
-          "type": "Row",
-        },
-        {
-          "id": "card_number",
-          "text": "•••• •••• •••• 4242",
-          "type": "Text",
-        },
-        {
-          "children": [
-            {
-              "children": [
-                {
-                  "id": "holder_label",
-                  "text": "CARD HOLDER",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "holder_name",
-                  "text": "SARAH JOHNSON",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "holder_col",
-              "type": "Column",
-            },
-            {
-              "align": "end",
-              "children": [
-                {
-                  "id": "expiry_label",
-                  "text": "EXPIRES",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "expiry_date",
-                  "text": "09/27",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "expiry_col",
-              "type": "Column",
-            },
-          ],
-          "id": "card_details",
-          "justify": "spaceBetween",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 23_step-counter.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "center",
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "steps_icon",
-              "name": "person",
-              "type": "Icon",
-            },
-            {
-              "id": "title",
-              "text": "#### Today's Steps",
-              "type": "Text",
-            },
-          ],
-          "id": "header",
-          "type": "Row",
-        },
-        {
-          "id": "steps_display",
-          "text": "8,432",
-          "type": "Text",
-        },
-        {
-          "id": "goal_text",
-          "text": "84% of 10,000 goal",
-          "type": "Text",
-          "variant": "body",
-        },
-        {
-          "id": "divider",
-          "type": "Divider",
-        },
-        {
-          "children": [
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "distance_value",
-                  "text": "3.8 mi",
-                  "type": "Text",
-                },
-                {
-                  "id": "distance_label",
-                  "text": "Distance",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "distance_col",
-              "type": "Column",
-            },
-            {
-              "align": "center",
-              "children": [
-                {
-                  "id": "calories_value",
-                  "text": "312",
-                  "type": "Text",
-                },
-                {
-                  "id": "calories_label",
-                  "text": "Calories",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "calories_col",
-              "type": "Column",
-            },
-          ],
-          "id": "stats_row",
-          "justify": "spaceAround",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 24_recipe-card.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "id": "tabs_container",
-      "tabs": [
-        {
-          "child": {
-            "children": [
-              {
-                "description": undefined,
-                "fit": "cover",
-                "id": "recipe_image",
-                "type": "Image",
-                "url": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300&h=180&fit=crop",
-              },
-              {
-                "children": [
-                  {
-                    "id": "title",
-                    "text": "Mediterranean Quinoa Bowl",
-                    "type": "Text",
-                  },
-                  {
-                    "align": "center",
-                    "children": [
-                      {
-                        "id": "star_icon",
-                        "name": "star",
-                        "type": "Icon",
-                      },
-                      {
-                        "id": "rating",
-                        "text": "4.9",
-                        "type": "Text",
-                        "variant": "body",
-                      },
-                      {
-                        "id": "review_count",
-                        "text": "(1,247 reviews)",
-                        "type": "Text",
-                        "variant": "caption",
-                      },
-                    ],
-                    "id": "rating_row",
-                    "type": "Row",
-                  },
-                  {
-                    "children": [
-                      {
-                        "align": "center",
-                        "children": [
-                          {
-                            "id": "prep_icon",
-                            "name": "calendarToday",
-                            "type": "Icon",
-                          },
-                          {
-                            "id": "prep_text",
-                            "text": "15 min prep",
-                            "type": "Text",
-                            "variant": "caption",
-                          },
-                        ],
-                        "id": "prep_time",
-                        "type": "Row",
-                      },
-                      {
-                        "align": "center",
-                        "children": [
-                          {
-                            "id": "cook_icon",
-                            "name": "warning",
-                            "type": "Icon",
-                          },
-                          {
-                            "id": "cook_text",
-                            "text": "20 min cook",
-                            "type": "Text",
-                            "variant": "caption",
-                          },
-                        ],
-                        "id": "cook_time",
-                        "type": "Row",
-                      },
-                    ],
-                    "id": "times_row",
-                    "type": "Row",
-                  },
-                  {
-                    "id": "servings",
-                    "text": "Serves 4",
-                    "type": "Text",
-                    "variant": "caption",
-                  },
-                ],
-                "id": "overview_content",
-                "type": "Column",
-              },
-            ],
-            "id": "overview_col",
-            "type": "Column",
-          },
-          "title": "Overview",
-        },
-        {
-          "child": {
-            "children": [
-              {
-                "id": "item_template",
-                "text": "1 cup quinoa",
-                "type": "Text",
-                "variant": "body",
-              },
-              {
-                "id": "item_template",
-                "text": "2 cups water",
-                "type": "Text",
-                "variant": "body",
-              },
-              {
-                "id": "item_template",
-                "text": "1 cucumber, diced",
-                "type": "Text",
-                "variant": "body",
-              },
-              {
-                "id": "item_template",
-                "text": "1 cup cherry tomatoes, halved",
-                "type": "Text",
-                "variant": "body",
-              },
-            ],
-            "id": "ingredients_list",
-            "type": "Column",
-          },
-          "title": "Ingredients",
-        },
-        {
-          "child": {
-            "children": [
-              {
-                "id": "item_template",
-                "text": "1. Rinse quinoa and bring to a boil in water.",
-                "type": "Text",
-                "variant": "body",
-              },
-              {
-                "id": "item_template",
-                "text": "2. Reduce heat and simmer for 15 minutes.",
-                "type": "Text",
-                "variant": "body",
-              },
-              {
-                "id": "item_template",
-                "text": "3. Fluff with a fork and let cool.",
-                "type": "Text",
-                "variant": "body",
-              },
-              {
-                "id": "item_template",
-                "text": "4. Mix with diced vegetables.",
-                "type": "Text",
-                "variant": "body",
-              },
-            ],
-            "id": "instructions_list",
-            "type": "Column",
-          },
-          "title": "Instructions",
-        },
-      ],
-      "type": "Tabs",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 25_contact-card.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes contact-card.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -7299,133 +4764,7 @@ exports[`published SDK reference fixtures > processes 25_contact-card.json witho
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 26_podcast-episode.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "align": "start",
-      "children": [
-        {
-          "description": undefined,
-          "fit": "cover",
-          "id": "artwork",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1478737270239-2f02b77fc618?w=100&h=100&fit=crop",
-        },
-        {
-          "children": [
-            {
-              "id": "show_name",
-              "text": "Tech Talk Daily",
-              "type": "Text",
-              "variant": "caption",
-            },
-            {
-              "id": "episode_title",
-              "text": "The Future of AI in Product Design",
-              "type": "Text",
-            },
-            {
-              "children": [
-                {
-                  "id": "duration",
-                  "text": "45 min",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-                {
-                  "id": "date",
-                  "text": "Dec 15, 2024",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "meta_row",
-              "type": "Row",
-            },
-            {
-              "id": "description",
-              "text": "How AI is transforming the way we design and build products.",
-              "type": "Text",
-              "variant": "body",
-            },
-            {
-              "description": "The Future of AI in Product Design",
-              "id": "audio_player",
-              "type": "AudioPlayer",
-              "url": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
-            },
-          ],
-          "id": "content",
-          "type": "Column",
-        },
-      ],
-      "id": "main_row",
-      "type": "Row",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 27_stats-card.json without adapting upstream messages 1`] = `
-[
-  {
-    "child": {
-      "children": [
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "metric_icon",
-              "name": "payment",
-              "type": "Icon",
-            },
-            {
-              "id": "metric_name",
-              "text": "Monthly Revenue",
-              "type": "Text",
-              "variant": "caption",
-            },
-          ],
-          "id": "header",
-          "type": "Row",
-        },
-        {
-          "id": "value",
-          "text": "$48,294.00",
-          "type": "Text",
-        },
-        {
-          "align": "center",
-          "children": [
-            {
-              "id": "trend_icon",
-              "name": "arrowForward",
-              "type": "Icon",
-            },
-            {
-              "id": "trend_text",
-              "text": "+12.5% from last month",
-              "type": "Text",
-              "variant": "body",
-            },
-          ],
-          "id": "trend_row",
-          "type": "Row",
-        },
-      ],
-      "id": "main_column",
-      "type": "Column",
-    },
-    "id": "root",
-    "type": "Card",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 28_countdown-timer.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes countdown-timer.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -7513,113 +4852,209 @@ exports[`published SDK reference fixtures > processes 28_countdown-timer.json wi
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 29_movie-card.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes credit-card.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
       "children": [
         {
-          "description": undefined,
-          "fit": "cover",
-          "id": "poster",
-          "type": "Image",
-          "url": "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=200&h=300&fit=crop",
+          "align": "center",
+          "children": [
+            {
+              "id": "card_icon",
+              "name": "payment",
+              "type": "Icon",
+            },
+            {
+              "id": "card_type",
+              "text": "VISA",
+              "type": "Text",
+            },
+          ],
+          "id": "card_type_row",
+          "justify": "spaceBetween",
+          "type": "Row",
+        },
+        {
+          "id": "card_number",
+          "text": "•••• •••• •••• 4242",
+          "type": "Text",
         },
         {
           "children": [
             {
-              "align": "start",
               "children": [
                 {
-                  "id": "movie_title",
-                  "text": "Interstellar",
-                  "type": "Text",
-                },
-                {
-                  "id": "year",
-                  "text": "(2014)",
+                  "id": "holder_label",
+                  "text": "CARD HOLDER",
                   "type": "Text",
                   "variant": "caption",
                 },
+                {
+                  "id": "holder_name",
+                  "text": "SARAH JOHNSON",
+                  "type": "Text",
+                  "variant": "body",
+                },
               ],
-              "id": "title_row",
-              "type": "Row",
+              "id": "holder_col",
+              "type": "Column",
             },
             {
-              "id": "genre",
-              "text": "Sci-Fi • Adventure • Drama",
+              "align": "end",
+              "children": [
+                {
+                  "id": "expiry_label",
+                  "text": "EXPIRES",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "expiry_date",
+                  "text": "09/27",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "expiry_col",
+              "type": "Column",
+            },
+          ],
+          "id": "card_details",
+          "justify": "spaceBetween",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes email-compose.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "from_label",
+              "text": "FROM",
               "type": "Text",
               "variant": "caption",
             },
             {
-              "align": "center",
-              "children": [
-                {
-                  "id": "star_icon",
-                  "name": "star",
-                  "type": "Icon",
-                },
-                {
-                  "id": "rating_value",
-                  "text": "8.7/10",
-                  "type": "Text",
-                  "variant": "body",
-                },
-              ],
-              "id": "rating_row",
-              "type": "Row",
+              "id": "from_value",
+              "text": "alex@acme.com",
+              "type": "Text",
+              "variant": "body",
+            },
+          ],
+          "id": "from_row",
+          "type": "Row",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "to_label",
+              "text": "TO",
+              "type": "Text",
+              "variant": "caption",
             },
             {
-              "align": "center",
-              "children": [
-                {
-                  "id": "time_icon",
-                  "name": "calendarToday",
-                  "type": "Icon",
-                },
-                {
-                  "id": "runtime_text",
-                  "text": "2h 49min",
-                  "type": "Text",
-                  "variant": "caption",
-                },
-              ],
-              "id": "runtime",
-              "type": "Row",
+              "id": "to_value",
+              "text": "jordan@acme.com",
+              "type": "Text",
+              "variant": "body",
+            },
+          ],
+          "id": "to_row",
+          "type": "Row",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "subject_label",
+              "text": "SUBJECT",
+              "type": "Text",
+              "variant": "caption",
+            },
+            {
+              "id": "subject_value",
+              "text": "Q4 Revenue Forecast",
+              "type": "Text",
+              "variant": "body",
+            },
+          ],
+          "id": "subject_row",
+          "type": "Row",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "id": "greeting",
+              "text": "Hi Jordan,",
+              "type": "Text",
+              "variant": "body",
+            },
+            {
+              "id": "body_text",
+              "text": "Following up on our call. Please review the attached Q4 forecast and let me know if you have questions before the board meeting.",
+              "type": "Text",
+              "variant": "body",
+            },
+            {
+              "id": "closing",
+              "text": "Best,",
+              "type": "Text",
+              "variant": "body",
+            },
+            {
+              "id": "signature",
+              "text": "Alex",
+              "type": "Text",
+              "variant": "body",
+            },
+          ],
+          "id": "message",
+          "type": "Column",
+        },
+        {
+          "children": [
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "send_btn_text",
+                "text": "Send email",
+                "type": "Text",
+              },
+              "id": "send_btn",
+              "type": "Button",
             },
             {
               "action": "<Action>",
               "child": {
-                "id": "watch_trailer_btn_text",
-                "text": "Watch Trailer",
+                "id": "discard_btn_text",
+                "text": "Discard",
                 "type": "Text",
               },
-              "id": "watch_trailer_btn",
+              "id": "discard_btn",
               "type": "Button",
             },
           ],
-          "id": "content",
-          "type": "Column",
-        },
-        {
-          "content": {
-            "id": "trailer_video",
-            "posterUrl": undefined,
-            "type": "Video",
-            "url": "https://www.w3schools.com/html/mov_bbb.mp4",
-          },
-          "id": "trailer_modal",
-          "trigger": {
-            "action": "<Action>",
-            "child": {
-              "id": "watch_trailer_btn_text",
-              "text": "Watch Trailer",
-              "type": "Text",
-            },
-            "id": "watch_trailer_btn",
-            "type": "Button",
-          },
-          "type": "Modal",
+          "id": "actions",
+          "type": "Row",
         },
       ],
       "id": "main_column",
@@ -7631,408 +5066,87 @@ exports[`published SDK reference fixtures > processes 29_movie-card.json without
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 30_live-invitation-builder.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "stretch",
-    "children": [
-      {
-        "id": "header",
-        "text": "# Invitation Builder",
-        "type": "Text",
-      },
-      {
-        "align": "start",
-        "children": [
-          {
-            "align": "stretch",
-            "children": [
-              {
-                "id": "editor_title",
-                "text": "### Customize your invitation",
-                "type": "Text",
-              },
-              {
-                "id": "event_name_input",
-                "label": "Event Name",
-                "placeholder": undefined,
-                "type": "TextField",
-                "value": "Summer Gala",
-              },
-              {
-                "id": "guest_input",
-                "label": "Guest of Honor",
-                "placeholder": undefined,
-                "type": "TextField",
-                "value": "Alex Johnson",
-              },
-              {
-                "enableDate": true,
-                "enableTime": true,
-                "id": "date_input",
-                "label": "Event Date & Time",
-                "max": undefined,
-                "min": undefined,
-                "type": "DateTimeInput",
-                "value": "2025-07-15T19:00:00Z",
-              },
-              {
-                "displayStyle": "chips",
-                "id": "location_picker",
-                "label": "Location",
-                "options": [
-                  {
-                    "label": "Grand Ballroom",
-                    "value": "ballroom",
-                  },
-                  {
-                    "label": "Sunset Terrace",
-                    "value": "terrace",
-                  },
-                  {
-                    "label": "Garden Pavillion",
-                    "value": "garden",
-                  },
-                ],
-                "type": "ChoicePicker",
-                "value": [
-                  "terrace",
-                ],
-                "variant": "mutuallyExclusive",
-              },
-            ],
-            "id": "editor_col",
-            "type": "Column",
-            "weight": 1,
-          },
-          {
-            "align": "center",
-            "children": [
-              {
-                "id": "preview_title",
-                "text": "Live Preview",
-                "type": "Text",
-                "variant": "caption",
-              },
-              {
-                "child": {
-                  "align": "center",
-                  "children": [
-                    {
-                      "description": undefined,
-                      "id": "invite_image",
-                      "type": "Image",
-                      "url": "https://images.unsplash.com/photo-1511795409834-ef04bbd61622?w=400&h=200&fit=crop",
-                      "variant": "mediumFeature",
-                    },
-                    {
-                      "id": "invite_event_name",
-                      "text": "Summer Gala",
-                      "type": "Text",
-                    },
-                    {
-                      "align": "center",
-                      "children": [
-                        {
-                          "id": "invite_for_text",
-                          "text": "Celebrating",
-                          "type": "Text",
-                          "variant": "body",
-                        },
-                        {
-                          "id": "invite_guest_name",
-                          "text": "Alex Johnson",
-                          "type": "Text",
-                        },
-                      ],
-                      "id": "invite_guest_row",
-                      "type": "Row",
-                    },
-                    {
-                      "id": "invite_date_text",
-                      "text": "Tuesday, July 15, 2025 'PMt' 7:00 PM",
-                      "type": "Text",
-                      "variant": "body",
-                    },
-                    {
-                      "id": "invite_location_text",
-                      "text": "Location: terrace",
-                      "type": "Text",
-                      "variant": "caption",
-                    },
-                  ],
-                  "id": "invitation_content",
-                  "type": "Column",
-                },
-                "id": "invitation_card",
-                "type": "Card",
-              },
-            ],
-            "id": "preview_col",
-            "type": "Column",
-            "weight": 1,
-          },
-        ],
-        "id": "main_content",
-        "type": "Row",
-      },
-    ],
-    "id": "root",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 31_incremental-dashboard.json without adapting upstream messages 1`] = `
-[
-  {
-    "align": "stretch",
-    "children": [
-      {
-        "id": "header",
-        "text": "## System Dashboard",
-        "type": "Text",
-      },
-      {
-        "children": [
-          {
-            "children": [
-              {
-                "child": {
-                  "id": "analytics_text",
-                  "text": "Analytics are ready.",
-                  "type": "Text",
-                  "variant": "body",
-                },
-                "id": "analytics_card",
-                "type": "Card",
-              },
-            ],
-            "id": "left_panel",
-            "type": "Column",
-            "weight": 1,
-          },
-          {
-            "children": [
-              {
-                "children": [
-                  {
-                    "id": "log_template",
-                    "text": "System boot complete.",
-                    "type": "Text",
-                    "variant": "caption",
-                  },
-                  {
-                    "id": "log_template",
-                    "text": "All services healthy.",
-                    "type": "Text",
-                    "variant": "caption",
-                  },
-                  {
-                    "id": "log_template",
-                    "text": "Waiting for user input.",
-                    "type": "Text",
-                    "variant": "caption",
-                  },
-                ],
-                "id": "logs_list",
-                "type": "List",
-              },
-            ],
-            "id": "right_panel",
-            "type": "Column",
-            "weight": 1,
-          },
-        ],
-        "id": "content_grid",
-        "type": "Row",
-      },
-    ],
-    "id": "root",
-    "type": "Column",
-  },
-]
-`;
-
-exports[`published SDK reference fixtures > processes 32_advanced-form-validator.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes event-detail.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
-      "align": "stretch",
       "children": [
         {
-          "id": "welcome_text",
-          "text": "Hello! Today is Monday, December 15.",
+          "id": "title",
+          "text": "Product Launch Meeting",
           "type": "Text",
         },
         {
-          "checks": [
+          "align": "center",
+          "children": [
             {
-              "condition": {
-                "@call": "email",
-                "args": {
-                  "value": {
-                    "@path": "/formData/email",
-                  },
-                },
-              },
-              "message": "Invalid email format",
+              "id": "time_icon",
+              "name": "calendarToday",
+              "type": "Icon",
+            },
+            {
+              "id": "time_text",
+              "text": "Fri, Dec 19 • 2:00 PM - 3:30 PM",
+              "type": "Text",
+              "variant": "body",
             },
           ],
-          "id": "email_field",
-          "isValid": false,
-          "label": "Email Address",
-          "placeholder": undefined,
-          "type": "TextField",
-          "validationErrors": [
-            "Invalid email format",
-          ],
-          "validationResults": [
-            {
-              "code": "INVALID_EMAIL",
-              "message": "Invalid email format",
-              "severity": "error",
-              "valid": false,
-            },
-          ],
-          "value": "",
+          "id": "time_row",
+          "type": "Row",
         },
         {
-          "checks": [
+          "align": "center",
+          "children": [
             {
-              "condition": {
-                "@call": "regex",
-                "args": {
-                  "pattern": "^\\+?[0-9]{10,15}$",
-                  "value": {
-                    "@path": "/formData/phone",
-                  },
-                },
-              },
-              "message": "Invalid phone format",
+              "id": "location_icon",
+              "name": "locationOn",
+              "type": "Icon",
+            },
+            {
+              "id": "location_text",
+              "text": "Conference Room A, Building 2",
+              "type": "Text",
+              "variant": "body",
             },
           ],
-          "id": "phone_field",
-          "isValid": false,
-          "label": "Phone Number",
-          "placeholder": undefined,
-          "type": "TextField",
-          "validationErrors": [
-            "Invalid phone format",
-          ],
-          "validationResults": [
-            {
-              "message": "Invalid phone format",
-              "severity": "error",
-              "valid": false,
-            },
-          ],
-          "value": "",
+          "id": "location_row",
+          "type": "Row",
         },
         {
-          "checks": [
-            {
-              "condition": {
-                "@call": "regex",
-                "args": {
-                  "pattern": "^[0-9]{5}$",
-                  "value": {
-                    "@path": "/formData/zip",
-                  },
-                },
-              },
-              "message": "Must be exactly 5 digits",
-            },
-          ],
-          "id": "zip_field",
-          "isValid": false,
-          "label": "Zip Code",
-          "placeholder": undefined,
-          "type": "TextField",
-          "validationErrors": [
-            "Must be exactly 5 digits",
-          ],
-          "validationResults": [
-            {
-              "message": "Must be exactly 5 digits",
-              "severity": "error",
-              "valid": false,
-            },
-          ],
-          "value": "",
+          "id": "description",
+          "text": "Review final product specs and marketing materials before the Q1 launch.",
+          "type": "Text",
+          "variant": "body",
         },
         {
-          "id": "terms_checkbox",
-          "label": "I agree to the terms and conditions",
-          "type": "CheckBox",
-          "value": false,
+          "id": "divider",
+          "type": "Divider",
         },
         {
-          "action": "<Action>",
-          "checks": [
+          "children": [
             {
-              "condition": {
-                "@call": "and",
-                "args": {
-                  "values": [
-                    {
-                      "@path": "/formData/agree",
-                    },
-                    {
-                      "@call": "or",
-                      "args": {
-                        "values": [
-                          {
-                            "@call": "required",
-                            "args": {
-                              "value": {
-                                "@path": "/formData/email",
-                              },
-                            },
-                          },
-                          {
-                            "@call": "required",
-                            "args": {
-                              "value": {
-                                "@path": "/formData/phone",
-                              },
-                            },
-                          },
-                        ],
-                      },
-                    },
-                    {
-                      "@call": "required",
-                      "args": {
-                        "value": {
-                          "@path": "/formData/zip",
-                        },
-                      },
-                    },
-                  ],
-                },
+              "action": "<Action>",
+              "child": {
+                "id": "accept_btn_text",
+                "text": "Accept",
+                "type": "Text",
               },
-              "message": "You must agree to terms AND provide either Email or Phone, plus a Zip code.",
+              "id": "accept_btn",
+              "type": "Button",
             },
-          ],
-          "child": {
-            "id": "submit_btn_text",
-            "text": "Submit Registration",
-            "type": "Text",
-          },
-          "id": "submit_btn",
-          "isValid": false,
-          "type": "Button",
-          "validationErrors": [
-            "You must agree to terms AND provide either Email or Phone, plus a Zip code.",
-          ],
-          "validationResults": [
             {
-              "message": "You must agree to terms AND provide either Email or Phone, plus a Zip code.",
-              "severity": "error",
-              "valid": false,
+              "action": "<Action>",
+              "child": {
+                "id": "decline_btn_text",
+                "text": "Decline",
+                "type": "Text",
+              },
+              "id": "decline_btn",
+              "type": "Button",
             },
           ],
+          "id": "actions",
+          "type": "Row",
         },
       ],
       "id": "main_column",
@@ -8044,7 +5158,7 @@ exports[`published SDK reference fixtures > processes 32_advanced-form-validator
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 33_financial-data-grid.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes financial-data-grid.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -8269,85 +5383,130 @@ exports[`published SDK reference fixtures > processes 33_financial-data-grid.jso
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 34_child-list-template.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes flight-status.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
       "align": "stretch",
       "children": [
         {
-          "id": "title_text",
-          "text": "### Dynamic Item List",
-          "type": "Text",
+          "align": "center",
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "flight_indicator",
+                  "name": "send",
+                  "type": "Icon",
+                },
+                {
+                  "id": "flight_number",
+                  "text": "OS 87",
+                  "type": "Text",
+                },
+              ],
+              "id": "header_left",
+              "type": "Row",
+            },
+            {
+              "id": "date",
+              "text": "Mon, Dec 15",
+              "type": "Text",
+              "variant": "caption",
+            },
+          ],
+          "id": "header_row",
+          "justify": "spaceBetween",
+          "type": "Row",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "origin",
+              "text": "## Vienna",
+              "type": "Text",
+            },
+            {
+              "id": "arrow",
+              "text": "## →",
+              "type": "Text",
+            },
+            {
+              "id": "destination",
+              "text": "## New York",
+              "type": "Text",
+            },
+          ],
+          "id": "route_row",
+          "type": "Row",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
         },
         {
           "children": [
             {
+              "align": "start",
               "children": [
                 {
-                  "id": "item_name",
-                  "text": "Apple",
+                  "id": "departure_label",
+                  "text": "Departs",
                   "type": "Text",
+                  "variant": "caption",
                 },
                 {
-                  "id": "qty_label",
-                  "text": " - Qty: ",
-                  "type": "Text",
-                },
-                {
-                  "id": "item_qty",
-                  "text": 10,
+                  "id": "departure_time",
+                  "text": "10:15 AM",
                   "type": "Text",
                 },
               ],
-              "id": "item_row",
-              "type": "Row",
+              "id": "departure_col",
+              "type": "Column",
             },
             {
+              "align": "center",
               "children": [
                 {
-                  "id": "item_name",
-                  "text": "Banana",
+                  "id": "status_label",
+                  "text": "Status",
                   "type": "Text",
+                  "variant": "caption",
                 },
                 {
-                  "id": "qty_label",
-                  "text": " - Qty: ",
+                  "id": "status_value",
+                  "text": "On Time",
                   "type": "Text",
-                },
-                {
-                  "id": "item_qty",
-                  "text": 5,
-                  "type": "Text",
+                  "variant": "body",
                 },
               ],
-              "id": "item_row",
-              "type": "Row",
+              "id": "status_col",
+              "type": "Column",
             },
             {
+              "align": "end",
               "children": [
                 {
-                  "id": "item_name",
-                  "text": "Cherry",
+                  "id": "arrival_label",
+                  "text": "Arrives",
                   "type": "Text",
+                  "variant": "caption",
                 },
                 {
-                  "id": "qty_label",
-                  "text": " - Qty: ",
-                  "type": "Text",
-                },
-                {
-                  "id": "item_qty",
-                  "text": 20,
+                  "id": "arrival_time",
+                  "text": "2:30 PM",
                   "type": "Text",
                 },
               ],
-              "id": "item_row",
-              "type": "Row",
+              "id": "arrival_col",
+              "type": "Column",
             },
           ],
-          "id": "item_list",
-          "type": "List",
+          "id": "times_row",
+          "justify": "spaceBetween",
+          "type": "Row",
         },
       ],
       "id": "main_column",
@@ -8359,7 +5518,361 @@ exports[`published SDK reference fixtures > processes 34_child-list-template.jso
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 35_markdown-text.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes incremental-dashboard.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "stretch",
+    "children": [
+      {
+        "id": "header",
+        "text": "## System Dashboard",
+        "type": "Text",
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "child": {
+                  "id": "analytics_text",
+                  "text": "Analytics are ready.",
+                  "type": "Text",
+                  "variant": "body",
+                },
+                "id": "analytics_card",
+                "type": "Card",
+              },
+            ],
+            "id": "left_panel",
+            "type": "Column",
+            "weight": 1,
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "id": "log_template",
+                    "text": "System boot complete.",
+                    "type": "Text",
+                    "variant": "caption",
+                  },
+                  {
+                    "id": "log_template",
+                    "text": "All services healthy.",
+                    "type": "Text",
+                    "variant": "caption",
+                  },
+                  {
+                    "id": "log_template",
+                    "text": "Waiting for user input.",
+                    "type": "Text",
+                    "variant": "caption",
+                  },
+                ],
+                "id": "logs_list",
+                "type": "List",
+              },
+            ],
+            "id": "right_panel",
+            "type": "Column",
+            "weight": 1,
+          },
+        ],
+        "id": "content_grid",
+        "type": "Row",
+      },
+    ],
+    "id": "root",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes live-invitation-builder.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "stretch",
+    "children": [
+      {
+        "id": "header",
+        "text": "# Invitation Builder",
+        "type": "Text",
+      },
+      {
+        "align": "start",
+        "children": [
+          {
+            "align": "stretch",
+            "children": [
+              {
+                "id": "editor_title",
+                "text": "### Customize your invitation",
+                "type": "Text",
+              },
+              {
+                "id": "event_name_input",
+                "label": "Event Name",
+                "placeholder": undefined,
+                "type": "TextField",
+                "value": "Summer Gala",
+              },
+              {
+                "id": "guest_input",
+                "label": "Guest of Honor",
+                "placeholder": undefined,
+                "type": "TextField",
+                "value": "Alex Johnson",
+              },
+              {
+                "enableDate": true,
+                "enableTime": true,
+                "id": "date_input",
+                "label": "Event Date & Time",
+                "max": undefined,
+                "min": undefined,
+                "type": "DateTimeInput",
+                "value": "2025-07-15T19:00:00Z",
+              },
+              {
+                "displayStyle": "chips",
+                "id": "location_picker",
+                "label": "Location",
+                "options": [
+                  {
+                    "label": "Grand Ballroom",
+                    "value": "ballroom",
+                  },
+                  {
+                    "label": "Sunset Terrace",
+                    "value": "terrace",
+                  },
+                  {
+                    "label": "Garden Pavillion",
+                    "value": "garden",
+                  },
+                ],
+                "type": "ChoicePicker",
+                "value": [
+                  "terrace",
+                ],
+                "variant": "mutuallyExclusive",
+              },
+            ],
+            "id": "editor_col",
+            "type": "Column",
+            "weight": 1,
+          },
+          {
+            "align": "center",
+            "children": [
+              {
+                "id": "preview_title",
+                "text": "Live Preview",
+                "type": "Text",
+                "variant": "caption",
+              },
+              {
+                "child": {
+                  "align": "center",
+                  "children": [
+                    {
+                      "description": undefined,
+                      "id": "invite_image",
+                      "type": "Image",
+                      "url": "https://images.unsplash.com/photo-1511795409834-ef04bbd61622?w=400&h=200&fit=crop",
+                      "variant": "mediumFeature",
+                    },
+                    {
+                      "id": "invite_event_name",
+                      "text": "Summer Gala",
+                      "type": "Text",
+                    },
+                    {
+                      "align": "center",
+                      "children": [
+                        {
+                          "id": "invite_for_text",
+                          "text": "Celebrating",
+                          "type": "Text",
+                          "variant": "body",
+                        },
+                        {
+                          "id": "invite_guest_name",
+                          "text": "Alex Johnson",
+                          "type": "Text",
+                        },
+                      ],
+                      "id": "invite_guest_row",
+                      "type": "Row",
+                    },
+                    {
+                      "id": "invite_date_text",
+                      "text": "Tuesday, July 15, 2025 'PMt' 7:00 PM",
+                      "type": "Text",
+                      "variant": "body",
+                    },
+                    {
+                      "id": "invite_location_text",
+                      "text": "Location: terrace",
+                      "type": "Text",
+                      "variant": "caption",
+                    },
+                  ],
+                  "id": "invitation_content",
+                  "type": "Column",
+                },
+                "id": "invitation_card",
+                "type": "Card",
+              },
+            ],
+            "id": "preview_col",
+            "type": "Column",
+            "weight": 1,
+          },
+        ],
+        "id": "main_content",
+        "type": "Row",
+      },
+    ],
+    "id": "root",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes login-form.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "title",
+              "text": "## Welcome back",
+              "type": "Text",
+            },
+            {
+              "id": "subtitle",
+              "text": "Sign in to your account",
+              "type": "Text",
+              "variant": "caption",
+            },
+          ],
+          "id": "header",
+          "type": "Column",
+        },
+        {
+          "id": "email_field",
+          "isValid": false,
+          "label": "Email",
+          "placeholder": undefined,
+          "type": "TextField",
+          "validationErrors": [
+            "Email is required",
+            "Please enter a valid email address",
+          ],
+          "validationResults": [
+            {
+              "message": "Email is required",
+              "severity": "error",
+              "valid": false,
+            },
+            {
+              "code": "INVALID_EMAIL",
+              "message": "Please enter a valid email address",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+          "value": "",
+        },
+        {
+          "id": "password_field",
+          "isValid": false,
+          "label": "Password",
+          "placeholder": undefined,
+          "type": "TextField",
+          "validationErrors": [
+            "Password is required",
+            "Password must be at least 8 characters long",
+          ],
+          "validationResults": [
+            {
+              "message": "Password is required",
+              "severity": "error",
+              "valid": false,
+            },
+            {
+              "message": "Password must be at least 8 characters long",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+          "value": "",
+          "variant": "obscured",
+        },
+        {
+          "action": "<Action>",
+          "child": {
+            "id": "login_btn_text",
+            "text": "Sign in",
+            "type": "Text",
+          },
+          "id": "login_btn",
+          "isValid": false,
+          "type": "Button",
+          "validationErrors": [
+            "Please fix errors before signing in",
+          ],
+          "validationResults": [
+            {
+              "message": "Please fix errors before signing in",
+              "severity": "error",
+              "valid": false,
+            },
+          ],
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "id": "no_account",
+              "text": "Don't have an account?",
+              "type": "Text",
+              "variant": "caption",
+            },
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "signup_link_text",
+                "text": "Sign up",
+                "type": "Text",
+              },
+              "id": "signup_link",
+              "type": "Button",
+            },
+          ],
+          "id": "signup_text",
+          "justify": "center",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes markdown-text.json without adapting upstream messages 1`] = `
 [
   {
     "child": {
@@ -8392,7 +5905,7 @@ This is **bold** text and *italic* text.
 ]
 `;
 
-exports[`published SDK reference fixtures > processes 36_modal.json without adapting upstream messages 1`] = `
+exports[`published SDK reference fixtures > processes modal.json without adapting upstream messages 1`] = `
 [
   {
     "children": [
@@ -8429,6 +5942,2331 @@ exports[`published SDK reference fixtures > processes 36_modal.json without adap
     ],
     "id": "root",
     "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes movie-card.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "poster",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=200&h=300&fit=crop",
+        },
+        {
+          "children": [
+            {
+              "align": "start",
+              "children": [
+                {
+                  "id": "movie_title",
+                  "text": "Interstellar",
+                  "type": "Text",
+                },
+                {
+                  "id": "year",
+                  "text": "(2014)",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "title_row",
+              "type": "Row",
+            },
+            {
+              "id": "genre",
+              "text": "Sci-Fi • Adventure • Drama",
+              "type": "Text",
+              "variant": "caption",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "star_icon",
+                  "name": "star",
+                  "type": "Icon",
+                },
+                {
+                  "id": "rating_value",
+                  "text": "8.7/10",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "rating_row",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "time_icon",
+                  "name": "calendarToday",
+                  "type": "Icon",
+                },
+                {
+                  "id": "runtime_text",
+                  "text": "2h 49min",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "runtime",
+              "type": "Row",
+            },
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "watch_trailer_btn_text",
+                "text": "Watch Trailer",
+                "type": "Text",
+              },
+              "id": "watch_trailer_btn",
+              "type": "Button",
+            },
+          ],
+          "id": "content",
+          "type": "Column",
+        },
+        {
+          "content": {
+            "id": "trailer_video",
+            "posterUrl": undefined,
+            "type": "Video",
+            "url": "https://www.w3schools.com/html/mov_bbb.mp4",
+          },
+          "id": "trailer_modal",
+          "trigger": {
+            "action": "<Action>",
+            "child": {
+              "id": "watch_trailer_btn_text",
+              "text": "Watch Trailer",
+              "type": "Text",
+            },
+            "id": "watch_trailer_btn",
+            "type": "Button",
+          },
+          "type": "Modal",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes music-player.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "album_art",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=300&h=300&fit=crop",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "song_title",
+              "text": "Blinding Lights",
+              "type": "Text",
+            },
+            {
+              "id": "artist",
+              "text": "The Weeknd",
+              "type": "Text",
+              "variant": "caption",
+            },
+          ],
+          "id": "track_info",
+          "type": "Column",
+        },
+        {
+          "id": "progress",
+          "label": undefined,
+          "max": 1,
+          "type": "Slider",
+          "value": 0.45,
+        },
+        {
+          "children": [
+            {
+              "id": "current_time",
+              "text": "1:48",
+              "type": "Text",
+              "variant": "caption",
+            },
+            {
+              "id": "total_time",
+              "text": "4:22",
+              "type": "Text",
+              "variant": "caption",
+            },
+          ],
+          "id": "time_row",
+          "justify": "spaceBetween",
+          "type": "Row",
+        },
+        {
+          "children": [
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "prev_btn_icon",
+                "name": "skipPrevious",
+                "type": "Icon",
+              },
+              "id": "prev_btn",
+              "type": "Button",
+            },
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "play_btn_icon",
+                "name": "pause",
+                "type": "Icon",
+              },
+              "id": "play_btn",
+              "type": "Button",
+            },
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "next_btn_icon",
+                "name": "skipNext",
+                "type": "Icon",
+              },
+              "id": "next_btn",
+              "type": "Button",
+            },
+          ],
+          "id": "controls",
+          "justify": "center",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes notification-permission.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "id": "icon",
+          "name": "check",
+          "type": "Icon",
+        },
+        {
+          "id": "title",
+          "text": "Enable notification",
+          "type": "Text",
+        },
+        {
+          "id": "description",
+          "text": "Get alerts for order status changes",
+          "type": "Text",
+          "variant": "body",
+        },
+        {
+          "children": [
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "yes_btn_text",
+                "text": "Yes",
+                "type": "Text",
+              },
+              "id": "yes_btn",
+              "type": "Button",
+            },
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "no_btn_text",
+                "text": "No",
+                "type": "Text",
+              },
+              "id": "no_btn",
+              "type": "Button",
+            },
+          ],
+          "id": "actions",
+          "justify": "center",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes podcast-episode.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "start",
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "artwork",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1478737270239-2f02b77fc618?w=100&h=100&fit=crop",
+        },
+        {
+          "children": [
+            {
+              "id": "show_name",
+              "text": "Tech Talk Daily",
+              "type": "Text",
+              "variant": "caption",
+            },
+            {
+              "id": "episode_title",
+              "text": "The Future of AI in Product Design",
+              "type": "Text",
+            },
+            {
+              "children": [
+                {
+                  "id": "duration",
+                  "text": "45 min",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "date",
+                  "text": "Dec 15, 2024",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "meta_row",
+              "type": "Row",
+            },
+            {
+              "id": "description",
+              "text": "How AI is transforming the way we design and build products.",
+              "type": "Text",
+              "variant": "body",
+            },
+            {
+              "description": "The Future of AI in Product Design",
+              "id": "audio_player",
+              "type": "AudioPlayer",
+              "url": "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+            },
+          ],
+          "id": "content",
+          "type": "Column",
+        },
+      ],
+      "id": "main_row",
+      "type": "Row",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes product-card.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "image",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=300&h=200&fit=crop",
+        },
+        {
+          "children": [
+            {
+              "id": "name",
+              "text": "Wireless Headphones Pro",
+              "type": "Text",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "stars",
+                  "text": "★★★★★",
+                  "type": "Text",
+                  "variant": "body",
+                },
+                {
+                  "id": "reviews",
+                  "text": "(2,847 reviews)",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "rating_row",
+              "type": "Row",
+            },
+            {
+              "align": "start",
+              "children": [
+                {
+                  "id": "price",
+                  "text": "$199.99",
+                  "type": "Text",
+                },
+                {
+                  "id": "original_price",
+                  "text": "$249.99",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "price_row",
+              "type": "Row",
+            },
+            {
+              "children": [
+                {
+                  "action": "<Action>",
+                  "child": {
+                    "id": "add_cart_btn_text",
+                    "text": "Add to Cart",
+                    "type": "Text",
+                  },
+                  "id": "add_cart_btn",
+                  "type": "Button",
+                  "variant": "primary",
+                },
+              ],
+              "id": "actions",
+              "type": "Row",
+            },
+          ],
+          "id": "details",
+          "type": "Column",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes purchase-complete.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "id": "success_icon",
+          "name": "check",
+          "type": "Icon",
+        },
+        {
+          "id": "title",
+          "text": "## Purchase Complete",
+          "type": "Text",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "description": undefined,
+              "fit": "cover",
+              "id": "product_image",
+              "type": "Image",
+              "url": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=100&h=100&fit=crop",
+            },
+            {
+              "children": [
+                {
+                  "id": "product_name",
+                  "text": "Wireless Headphones Pro",
+                  "type": "Text",
+                },
+                {
+                  "id": "product_price",
+                  "text": "$199.99",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "product_info",
+              "type": "Column",
+            },
+          ],
+          "id": "product_row",
+          "type": "Row",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "delivery_icon",
+                  "name": "arrowForward",
+                  "type": "Icon",
+                },
+                {
+                  "id": "delivery_text",
+                  "text": "Arrives Dec 18 - Dec 20",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "delivery_row",
+              "type": "Row",
+            },
+            {
+              "children": [
+                {
+                  "id": "seller_label",
+                  "text": "Sold by:",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "seller_name",
+                  "text": "TechStore Official",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "seller_row",
+              "type": "Row",
+            },
+          ],
+          "id": "details_col",
+          "type": "Column",
+        },
+        {
+          "action": "<Action>",
+          "child": {
+            "id": "view_btn_text",
+            "text": "View Order Details",
+            "type": "Text",
+          },
+          "id": "view_btn",
+          "type": "Button",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes recipe-card.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "id": "tabs_container",
+      "tabs": [
+        {
+          "child": {
+            "children": [
+              {
+                "description": undefined,
+                "fit": "cover",
+                "id": "recipe_image",
+                "type": "Image",
+                "url": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300&h=180&fit=crop",
+              },
+              {
+                "children": [
+                  {
+                    "id": "title",
+                    "text": "Mediterranean Quinoa Bowl",
+                    "type": "Text",
+                  },
+                  {
+                    "align": "center",
+                    "children": [
+                      {
+                        "id": "star_icon",
+                        "name": "star",
+                        "type": "Icon",
+                      },
+                      {
+                        "id": "rating",
+                        "text": "4.9",
+                        "type": "Text",
+                        "variant": "body",
+                      },
+                      {
+                        "id": "review_count",
+                        "text": "(1,247 reviews)",
+                        "type": "Text",
+                        "variant": "caption",
+                      },
+                    ],
+                    "id": "rating_row",
+                    "type": "Row",
+                  },
+                  {
+                    "children": [
+                      {
+                        "align": "center",
+                        "children": [
+                          {
+                            "id": "prep_icon",
+                            "name": "calendarToday",
+                            "type": "Icon",
+                          },
+                          {
+                            "id": "prep_text",
+                            "text": "15 min prep",
+                            "type": "Text",
+                            "variant": "caption",
+                          },
+                        ],
+                        "id": "prep_time",
+                        "type": "Row",
+                      },
+                      {
+                        "align": "center",
+                        "children": [
+                          {
+                            "id": "cook_icon",
+                            "name": "warning",
+                            "type": "Icon",
+                          },
+                          {
+                            "id": "cook_text",
+                            "text": "20 min cook",
+                            "type": "Text",
+                            "variant": "caption",
+                          },
+                        ],
+                        "id": "cook_time",
+                        "type": "Row",
+                      },
+                    ],
+                    "id": "times_row",
+                    "type": "Row",
+                  },
+                  {
+                    "id": "servings",
+                    "text": "Serves 4",
+                    "type": "Text",
+                    "variant": "caption",
+                  },
+                ],
+                "id": "overview_content",
+                "type": "Column",
+              },
+            ],
+            "id": "overview_col",
+            "type": "Column",
+          },
+          "title": "Overview",
+        },
+        {
+          "child": {
+            "children": [
+              {
+                "id": "item_template",
+                "text": "1 cup quinoa",
+                "type": "Text",
+                "variant": "body",
+              },
+              {
+                "id": "item_template",
+                "text": "2 cups water",
+                "type": "Text",
+                "variant": "body",
+              },
+              {
+                "id": "item_template",
+                "text": "1 cucumber, diced",
+                "type": "Text",
+                "variant": "body",
+              },
+              {
+                "id": "item_template",
+                "text": "1 cup cherry tomatoes, halved",
+                "type": "Text",
+                "variant": "body",
+              },
+            ],
+            "id": "ingredients_list",
+            "type": "Column",
+          },
+          "title": "Ingredients",
+        },
+        {
+          "child": {
+            "children": [
+              {
+                "id": "item_template",
+                "text": "1. Rinse quinoa and bring to a boil in water.",
+                "type": "Text",
+                "variant": "body",
+              },
+              {
+                "id": "item_template",
+                "text": "2. Reduce heat and simmer for 15 minutes.",
+                "type": "Text",
+                "variant": "body",
+              },
+              {
+                "id": "item_template",
+                "text": "3. Fluff with a fork and let cool.",
+                "type": "Text",
+                "variant": "body",
+              },
+              {
+                "id": "item_template",
+                "text": "4. Mix with diced vegetables.",
+                "type": "Text",
+                "variant": "body",
+              },
+            ],
+            "id": "instructions_list",
+            "type": "Column",
+          },
+          "title": "Instructions",
+        },
+      ],
+      "type": "Tabs",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes restaurant-card.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "restaurant_image",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=300&h=150&fit=crop",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "restaurant_name",
+                  "text": "The Italian Kitchen",
+                  "type": "Text",
+                },
+                {
+                  "id": "price_range",
+                  "text": "$$$",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "name_row",
+              "justify": "spaceBetween",
+              "type": "Row",
+            },
+            {
+              "id": "cuisine",
+              "text": "Italian • Pasta • Wine Bar",
+              "type": "Text",
+              "variant": "caption",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "star_icon",
+                  "name": "star",
+                  "type": "Icon",
+                },
+                {
+                  "id": "rating",
+                  "text": "4.8",
+                  "type": "Text",
+                  "variant": "body",
+                },
+                {
+                  "id": "reviews",
+                  "text": "(2,847 reviews)",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "rating_row",
+              "type": "Row",
+            },
+            {
+              "children": [
+                {
+                  "id": "distance",
+                  "text": "0.8 mi",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "delivery_time",
+                  "text": "25-35 min",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "details_row",
+              "type": "Row",
+            },
+          ],
+          "id": "content",
+          "type": "Column",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-complex-layout.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "stretch",
+    "children": [
+      {
+        "id": "header",
+        "text": "# User Profile Form",
+        "type": "Text",
+      },
+      {
+        "align": "start",
+        "children": [
+          {
+            "id": "first_name",
+            "label": "First Name",
+            "placeholder": undefined,
+            "type": "TextField",
+            "value": undefined,
+            "weight": 1,
+          },
+          {
+            "id": "last_name",
+            "label": "Last Name",
+            "placeholder": undefined,
+            "type": "TextField",
+            "value": undefined,
+            "weight": 1,
+          },
+        ],
+        "id": "form_row",
+        "justify": "start",
+        "type": "Row",
+      },
+      {
+        "id": "footer",
+        "text": "Please fill out all fields.",
+        "type": "Text",
+        "variant": "caption",
+      },
+    ],
+    "id": "root",
+    "justify": "spaceBetween",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-formatted-text.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "stretch",
+    "children": [
+      {
+        "id": "input_field",
+        "label": "Type something:",
+        "placeholder": undefined,
+        "type": "TextField",
+        "value": undefined,
+        "variant": "shortText",
+      },
+      {
+        "id": "result_label",
+        "text": "Formatted output:",
+        "type": "Text",
+        "variant": "caption",
+      },
+      {
+        "id": "result_text",
+        "text": "You typed: ",
+        "type": "Text",
+        "variant": "body",
+      },
+    ],
+    "id": "root",
+    "justify": "start",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-incremental.json without adapting upstream messages 1`] = `
+[
+  {
+    "children": [
+      {
+        "children": [
+          {
+            "id": "rc_title",
+            "text": "The Golden Fork",
+            "type": "Text",
+          },
+          {
+            "id": "rc_subtitle",
+            "text": "Fine Dining & Spirits",
+            "type": "Text",
+          },
+          {
+            "id": "rc_address",
+            "text": "123 Gastronomy Lane",
+            "type": "Text",
+          },
+          {
+            "action": "<Action>",
+            "child": {
+              "id": "rc_button_label",
+              "text": "Book now",
+              "type": "Text",
+            },
+            "id": "rc_button",
+            "type": "Button",
+          },
+        ],
+        "id": "restaurant_card",
+        "type": "Column",
+      },
+      {
+        "children": [
+          {
+            "id": "rc_title",
+            "text": "Ocean's Bounty",
+            "type": "Text",
+          },
+          {
+            "id": "rc_subtitle",
+            "text": "Fresh Daily Seafood",
+            "type": "Text",
+          },
+          {
+            "id": "rc_address",
+            "text": "456 Shoreline Dr",
+            "type": "Text",
+          },
+          {
+            "action": "<Action>",
+            "child": {
+              "id": "rc_button_label",
+              "text": "Book now",
+              "type": "Text",
+            },
+            "id": "rc_button",
+            "type": "Button",
+          },
+        ],
+        "id": "restaurant_card",
+        "type": "Column",
+      },
+      {
+        "children": [
+          {
+            "id": "rc_title",
+            "text": "Pizzeria Roma",
+            "type": "Text",
+          },
+          {
+            "id": "rc_subtitle",
+            "text": "Authentic Wood-Fired Pizza",
+            "type": "Text",
+          },
+          {
+            "id": "rc_address",
+            "text": "789 Napoli Way",
+            "type": "Text",
+          },
+          {
+            "action": "<Action>",
+            "child": {
+              "id": "rc_button_label",
+              "text": "Book now",
+              "type": "Text",
+            },
+            "id": "rc_button",
+            "type": "Button",
+          },
+        ],
+        "id": "restaurant_card",
+        "type": "Column",
+      },
+      {
+        "children": [
+          {
+            "id": "rc_title",
+            "text": "Spice Route",
+            "type": "Text",
+          },
+          {
+            "id": "rc_subtitle",
+            "text": "Exotic Flavors from the East",
+            "type": "Text",
+          },
+          {
+            "id": "rc_address",
+            "text": "101 Silk Road St",
+            "type": "Text",
+          },
+          {
+            "action": "<Action>",
+            "child": {
+              "id": "rc_button_label",
+              "text": "Book now",
+              "type": "Text",
+            },
+            "id": "rc_button",
+            "type": "Button",
+          },
+        ],
+        "id": "restaurant_card",
+        "type": "Column",
+      },
+    ],
+    "id": "root",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-interactive-button.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "center",
+    "children": [
+      {
+        "id": "title",
+        "text": "Click the button below",
+        "type": "Text",
+        "variant": "body",
+      },
+      {
+        "action": "<Action>",
+        "child": {
+          "id": "button_label",
+          "text": "Click Me",
+          "type": "Text",
+        },
+        "id": "action_button",
+        "type": "Button",
+        "variant": "primary",
+      },
+    ],
+    "id": "root",
+    "justify": "center",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-row-layout.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "center",
+    "children": [
+      {
+        "id": "left_text",
+        "text": "Left Content",
+        "type": "Text",
+        "variant": "body",
+      },
+      {
+        "id": "right_text",
+        "text": "Right Content",
+        "type": "Text",
+        "variant": "caption",
+      },
+    ],
+    "id": "root",
+    "justify": "spaceBetween",
+    "type": "Row",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-simple-login-form.json without adapting upstream messages 1`] = `
+[
+  {
+    "align": "stretch",
+    "children": [
+      {
+        "id": "form_title",
+        "text": "## Login",
+        "type": "Text",
+      },
+      {
+        "id": "username_field",
+        "label": "Username",
+        "placeholder": undefined,
+        "type": "TextField",
+        "value": undefined,
+        "variant": "shortText",
+      },
+      {
+        "id": "password_field",
+        "label": "Password",
+        "placeholder": undefined,
+        "type": "TextField",
+        "value": undefined,
+        "variant": "obscured",
+      },
+      {
+        "action": "<Action>",
+        "child": {
+          "id": "submit_label",
+          "text": "Sign In",
+          "type": "Text",
+        },
+        "id": "submit_button",
+        "type": "Button",
+        "variant": "primary",
+      },
+    ],
+    "id": "root",
+    "justify": "start",
+    "type": "Column",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes scaffold-simple-text.json without adapting upstream messages 1`] = `
+[
+  {
+    "id": "root",
+    "text": "# Hello, Minimal Catalog!",
+    "type": "Text",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes shipping-status.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "package_icon",
+              "name": "info",
+              "type": "Icon",
+            },
+            {
+              "id": "title",
+              "text": "### Package Status",
+              "type": "Text",
+            },
+          ],
+          "id": "header",
+          "type": "Row",
+        },
+        {
+          "id": "tracking_number",
+          "text": "Tracking: 1Z999AA10123456784",
+          "type": "Text",
+          "variant": "caption",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "step_icon",
+                  "name": "check",
+                  "type": "Icon",
+                },
+                {
+                  "id": "step_text",
+                  "text": "Order Placed",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "step_item_template",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "step_icon",
+                  "name": "check",
+                  "type": "Icon",
+                },
+                {
+                  "id": "step_text",
+                  "text": "Shipped",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "step_item_template",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "step_icon",
+                  "name": "send",
+                  "type": "Icon",
+                },
+                {
+                  "id": "step_text",
+                  "text": "Out for Delivery",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "step_item_template",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "step_icon",
+                  "name": "check",
+                  "type": "Icon",
+                },
+                {
+                  "id": "step_text",
+                  "text": "Delivered",
+                  "type": "Text",
+                  "variant": "body",
+                },
+              ],
+              "id": "step_item_template",
+              "type": "Row",
+            },
+          ],
+          "id": "steps_list",
+          "type": "Column",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "eta_icon",
+              "name": "calendarToday",
+              "type": "Icon",
+            },
+            {
+              "id": "eta_text",
+              "text": "Estimated delivery: Today by 8 PM",
+              "type": "Text",
+              "variant": "body",
+            },
+          ],
+          "id": "eta",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes software-purchase.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "id": "title",
+          "text": "### Purchase License",
+          "type": "Text",
+        },
+        {
+          "id": "product_name",
+          "text": "Design Suite Pro",
+          "type": "Text",
+        },
+        {
+          "id": "divider1",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "seats_label",
+                  "text": "Number of seats",
+                  "type": "Text",
+                  "variant": "body",
+                },
+                {
+                  "id": "seats_value",
+                  "text": "10 seats",
+                  "type": "Text",
+                },
+              ],
+              "id": "seats_row",
+              "justify": "spaceBetween",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "period_label",
+                  "text": "Billing period",
+                  "type": "Text",
+                  "variant": "body",
+                },
+                {
+                  "displayStyle": "chips",
+                  "id": "period_picker",
+                  "label": undefined,
+                  "options": [
+                    {
+                      "label": "Annual",
+                      "value": "annual",
+                    },
+                    {
+                      "label": "Monthly",
+                      "value": "monthly",
+                    },
+                  ],
+                  "type": "ChoicePicker",
+                  "value": [
+                    "annual",
+                  ],
+                  "variant": "mutuallyExclusive",
+                },
+              ],
+              "id": "period_row",
+              "justify": "spaceBetween",
+              "type": "Row",
+            },
+          ],
+          "id": "options",
+          "type": "Column",
+        },
+        {
+          "id": "divider2",
+          "type": "Divider",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "total_label",
+              "text": "#### Total",
+              "type": "Text",
+            },
+            {
+              "id": "total_value",
+              "text": "$1,188.00/year",
+              "type": "Text",
+            },
+          ],
+          "id": "total_row",
+          "justify": "spaceBetween",
+          "type": "Row",
+        },
+        {
+          "children": [
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "confirm_btn_text",
+                "text": "Confirm Purchase",
+                "type": "Text",
+              },
+              "id": "confirm_btn",
+              "type": "Button",
+            },
+            {
+              "action": "<Action>",
+              "child": {
+                "id": "cancel_btn_text",
+                "text": "Cancel",
+                "type": "Text",
+              },
+              "id": "cancel_btn",
+              "type": "Button",
+            },
+          ],
+          "id": "actions",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes sports-player.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "player_image",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=200&h=200&fit=crop",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "player_name",
+              "text": "Marcus Johnson",
+              "type": "Text",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "player_number",
+                  "text": "#23",
+                  "type": "Text",
+                },
+                {
+                  "id": "player_team",
+                  "text": "LA Lakers",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "player_details",
+              "type": "Row",
+            },
+          ],
+          "id": "player_info",
+          "type": "Column",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "stat1_value",
+                  "text": "28.4",
+                  "type": "Text",
+                },
+                {
+                  "id": "stat1_label",
+                  "text": "PPG",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "stat1",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "stat2_value",
+                  "text": "7.2",
+                  "type": "Text",
+                },
+                {
+                  "id": "stat2_label",
+                  "text": "RPG",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "stat2",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "stat3_value",
+                  "text": "6.8",
+                  "type": "Text",
+                },
+                {
+                  "id": "stat3_label",
+                  "text": "APG",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "stat3",
+              "type": "Column",
+            },
+          ],
+          "id": "stats_row",
+          "justify": "spaceAround",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes stats-card.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "metric_icon",
+              "name": "payment",
+              "type": "Icon",
+            },
+            {
+              "id": "metric_name",
+              "text": "Monthly Revenue",
+              "type": "Text",
+              "variant": "caption",
+            },
+          ],
+          "id": "header",
+          "type": "Row",
+        },
+        {
+          "id": "value",
+          "text": "$48,294.00",
+          "type": "Text",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "trend_icon",
+              "name": "arrowForward",
+              "type": "Icon",
+            },
+            {
+              "id": "trend_text",
+              "text": "+12.5% from last month",
+              "type": "Text",
+              "variant": "body",
+            },
+          ],
+          "id": "trend_row",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes step-counter.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "steps_icon",
+              "name": "person",
+              "type": "Icon",
+            },
+            {
+              "id": "title",
+              "text": "#### Today's Steps",
+              "type": "Text",
+            },
+          ],
+          "id": "header",
+          "type": "Row",
+        },
+        {
+          "id": "steps_display",
+          "text": "8,432",
+          "type": "Text",
+        },
+        {
+          "id": "goal_text",
+          "text": "84% of 10,000 goal",
+          "type": "Text",
+          "variant": "body",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "distance_value",
+                  "text": "3.8 mi",
+                  "type": "Text",
+                },
+                {
+                  "id": "distance_label",
+                  "text": "Distance",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "distance_col",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "calories_value",
+                  "text": "312",
+                  "type": "Text",
+                },
+                {
+                  "id": "calories_label",
+                  "text": "Calories",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "calories_col",
+              "type": "Column",
+            },
+          ],
+          "id": "stats_row",
+          "justify": "spaceAround",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes task-card.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "start",
+      "children": [
+        {
+          "id": "status_checkbox",
+          "label": "",
+          "type": "CheckBox",
+          "value": false,
+        },
+        {
+          "children": [
+            {
+              "id": "title",
+              "text": "Review pull request",
+              "type": "Text",
+            },
+            {
+              "id": "description",
+              "text": "Review and approve the authentication module changes.",
+              "type": "Text",
+              "variant": "body",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "enableDate": true,
+                  "enableTime": true,
+                  "id": "due_date_input",
+                  "label": "Due",
+                  "max": undefined,
+                  "min": undefined,
+                  "type": "DateTimeInput",
+                  "value": "2025-12-15T17:00:00Z",
+                },
+                {
+                  "id": "project",
+                  "text": "Backend",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "meta_row",
+              "type": "Row",
+            },
+          ],
+          "id": "content",
+          "type": "Column",
+        },
+        {
+          "id": "priority",
+          "name": "warning",
+          "type": "Icon",
+        },
+      ],
+      "id": "main_row",
+      "type": "Row",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes track-list.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "playlist_icon",
+              "name": "play",
+              "type": "Icon",
+            },
+            {
+              "id": "playlist_name",
+              "text": "Focus Flow",
+              "type": "Text",
+            },
+          ],
+          "id": "header",
+          "type": "Row",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "track_num",
+                  "text": "1",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "description": undefined,
+                  "fit": "cover",
+                  "id": "track_art",
+                  "type": "Image",
+                  "url": "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=50&h=50&fit=crop",
+                },
+                {
+                  "children": [
+                    {
+                      "id": "track_title",
+                      "text": "Weightless",
+                      "type": "Text",
+                      "variant": "body",
+                    },
+                    {
+                      "id": "track_artist",
+                      "text": "Marconi Union",
+                      "type": "Text",
+                      "variant": "caption",
+                    },
+                  ],
+                  "id": "track_info",
+                  "type": "Column",
+                },
+                {
+                  "id": "track_duration",
+                  "text": "8:09",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "track_item_template",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "track_num",
+                  "text": "2",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "description": undefined,
+                  "fit": "cover",
+                  "id": "track_art",
+                  "type": "Image",
+                  "url": "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=50&h=50&fit=crop",
+                },
+                {
+                  "children": [
+                    {
+                      "id": "track_title",
+                      "text": "Clair de Lune",
+                      "type": "Text",
+                      "variant": "body",
+                    },
+                    {
+                      "id": "track_artist",
+                      "text": "Debussy",
+                      "type": "Text",
+                      "variant": "caption",
+                    },
+                  ],
+                  "id": "track_info",
+                  "type": "Column",
+                },
+                {
+                  "id": "track_duration",
+                  "text": "5:12",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "track_item_template",
+              "type": "Row",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "track_num",
+                  "text": "3",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "description": undefined,
+                  "fit": "cover",
+                  "id": "track_art",
+                  "type": "Image",
+                  "url": "https://images.unsplash.com/photo-1507838153414-b4b713384a76?w=50&h=50&fit=crop",
+                },
+                {
+                  "children": [
+                    {
+                      "id": "track_title",
+                      "text": "Ambient Light",
+                      "type": "Text",
+                      "variant": "body",
+                    },
+                    {
+                      "id": "track_artist",
+                      "text": "Brian Eno",
+                      "type": "Text",
+                      "variant": "caption",
+                    },
+                  ],
+                  "id": "track_info",
+                  "type": "Column",
+                },
+                {
+                  "id": "track_duration",
+                  "text": "6:45",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "track_item_template",
+              "type": "Row",
+            },
+          ],
+          "id": "tracks_list",
+          "type": "Column",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes user-profile.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "description": undefined,
+          "fit": "cover",
+          "id": "header",
+          "type": "Image",
+          "url": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&h=150&fit=crop",
+          "variant": "avatar",
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "name",
+              "text": "Sarah Chen",
+              "type": "Text",
+            },
+            {
+              "id": "username",
+              "text": "@sarahchen",
+              "type": "Text",
+              "variant": "caption",
+            },
+          ],
+          "id": "info",
+          "type": "Column",
+        },
+        {
+          "id": "bio",
+          "text": "Product Designer at Tech Co. Creating delightful experiences.",
+          "type": "Text",
+          "variant": "body",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "followers_count",
+                  "text": "12,400",
+                  "type": "Text",
+                },
+                {
+                  "id": "followers_label",
+                  "text": "Followers",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "followers_col",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "following_count",
+                  "text": "892",
+                  "type": "Text",
+                },
+                {
+                  "id": "following_label",
+                  "text": "Following",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "following_col",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "posts_count",
+                  "text": "347",
+                  "type": "Text",
+                },
+                {
+                  "id": "posts_label",
+                  "text": "Posts",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "posts_col",
+              "type": "Column",
+            },
+          ],
+          "id": "stats_row",
+          "justify": "spaceAround",
+          "type": "Row",
+        },
+        {
+          "action": "<Action>",
+          "child": {
+            "id": "follow_btn_text",
+            "text": "Follow",
+            "type": "Text",
+          },
+          "id": "follow_btn",
+          "type": "Button",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes weather-current.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "align": "center",
+      "children": [
+        {
+          "align": "start",
+          "children": [
+            {
+              "id": "temp_high",
+              "text": "# 72°",
+              "type": "Text",
+            },
+            {
+              "id": "temp_low",
+              "text": "## 58°",
+              "type": "Text",
+            },
+          ],
+          "id": "temp_row",
+          "type": "Row",
+        },
+        {
+          "id": "location",
+          "text": "### Austin, TX",
+          "type": "Text",
+        },
+        {
+          "id": "description",
+          "text": "Clear skies with light breeze",
+          "type": "Text",
+          "variant": "caption",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "day_name",
+                  "text": "Tue",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "day_icon",
+                  "text": "☀️",
+                  "type": "Text",
+                },
+                {
+                  "id": "day_temp",
+                  "text": "74°",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "forecast_day_template",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "day_name",
+                  "text": "Wed",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "day_icon",
+                  "text": "☀️",
+                  "type": "Text",
+                },
+                {
+                  "id": "day_temp",
+                  "text": "76°",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "forecast_day_template",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "day_name",
+                  "text": "Thu",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "day_icon",
+                  "text": "⛅",
+                  "type": "Text",
+                },
+                {
+                  "id": "day_temp",
+                  "text": "71°",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "forecast_day_template",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "day_name",
+                  "text": "Fri",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "day_icon",
+                  "text": "☀️",
+                  "type": "Text",
+                },
+                {
+                  "id": "day_temp",
+                  "text": "73°",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "forecast_day_template",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "day_name",
+                  "text": "Sat",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+                {
+                  "id": "day_icon",
+                  "text": "☀️",
+                  "type": "Text",
+                },
+                {
+                  "id": "day_temp",
+                  "text": "75°",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "forecast_day_template",
+              "type": "Column",
+            },
+          ],
+          "id": "forecast_row",
+          "justify": "spaceAround",
+          "type": "Row",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
+  },
+]
+`;
+
+exports[`published SDK reference fixtures > processes workout-summary.json without adapting upstream messages 1`] = `
+[
+  {
+    "child": {
+      "children": [
+        {
+          "align": "center",
+          "children": [
+            {
+              "id": "workout_icon",
+              "name": "favorite",
+              "type": "Icon",
+            },
+            {
+              "id": "title",
+              "text": "### Workout Complete",
+              "type": "Text",
+            },
+          ],
+          "id": "header",
+          "type": "Row",
+        },
+        {
+          "id": "divider",
+          "type": "Divider",
+        },
+        {
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "duration_value",
+                  "text": "32:15",
+                  "type": "Text",
+                },
+                {
+                  "id": "duration_label",
+                  "text": "Duration",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "duration_col",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "calories_value",
+                  "text": "385",
+                  "type": "Text",
+                },
+                {
+                  "id": "calories_label",
+                  "text": "Calories",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "calories_col",
+              "type": "Column",
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "id": "distance_value",
+                  "text": "5.2 km",
+                  "type": "Text",
+                },
+                {
+                  "id": "distance_label",
+                  "text": "Distance",
+                  "type": "Text",
+                  "variant": "caption",
+                },
+              ],
+              "id": "distance_col",
+              "type": "Column",
+            },
+          ],
+          "id": "metrics_row",
+          "justify": "spaceAround",
+          "type": "Row",
+        },
+        {
+          "id": "date",
+          "text": "Monday, Dec 15 'AMt' 7:30 AM",
+          "type": "Text",
+          "variant": "caption",
+        },
+      ],
+      "id": "main_column",
+      "type": "Column",
+    },
+    "id": "root",
+    "type": "Card",
   },
 ]
 `;
