@@ -121,7 +121,7 @@ test("Inline UI validates forms and preserves disclosure inputs", async ({ page 
         component: "TextField",
         label: "Email",
         value: bind("/email"),
-        checks: [check("required", "/email"), check("email", "/email")],
+        "@checks": [check("required", "/email"), check("email", "/email")],
       },
       custom("plan", "Select", {
         label: "Plan",
@@ -130,7 +130,7 @@ test("Inline UI validates forms and preserves disclosure inputs", async ({ page 
           { value: "basic", label: "Basic" },
           { value: "pro", label: "Pro" },
         ],
-        checks: [check("required", "/plan")],
+        "@checks": [check("required", "/plan")],
       }),
       custom("details", "Collapsible", { title: "Details", children: ["notes"] }),
       {

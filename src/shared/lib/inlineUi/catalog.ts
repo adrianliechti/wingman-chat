@@ -19,7 +19,7 @@ import { z } from "zod-a2ui";
 import { evaluate, type Scope } from "./expression.ts";
 
 export const A2UI_VERSION = "1.0" as const;
-export const A2UI_SDK_VERSION = "0.15.0";
+export const A2UI_SDK_VERSION = "0.16.1";
 export const BASIC_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 export const WINGMAN_CATALOG_ID = "urn:wingman:inline-ui:catalog:1";
 const string = DynamicStringSchema.describe("REF:#/$defs/DynamicString");
@@ -39,7 +39,7 @@ const action = ActionSchema.describe("REF:#/$defs/Action");
 const checks = z.array(CheckRuleSchema).max(20).optional();
 const format = z.enum(["number", "integer", "currency", "percent", "compact", "text"]).optional();
 const common = { visible: boolean.optional(), disabled: boolean.optional(), weight: z.number().optional() };
-const control = { label: string.optional(), description: string.optional(), checks };
+const control = { label: string.optional(), description: string.optional(), "@checks": checks };
 const options = z.array(z.object({ value: z.string(), label: string }).strict()).max(500);
 const item = z.object({ label: string, time: value.optional(), description: string.optional() }).strict();
 const numericFormat = { format, currency: string.optional(), digits: number.optional() };
@@ -141,7 +141,7 @@ export const WINGMAN_COMPONENTS = [
     unit: string.optional(),
   }),
   component("Checklist", { ...control, value: strings, items: z.array(z.union([z.string(), item])) }),
-  component("Form", { children, action, submit: string, checks }),
+  component("Form", { children, action, submit: string, "@checks": checks }),
 ] satisfies ComponentApi[];
 
 export const WINGMAN_FUNCTIONS: FunctionImplementation[] = [

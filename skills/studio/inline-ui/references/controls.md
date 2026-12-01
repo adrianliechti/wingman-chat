@@ -20,7 +20,7 @@ Basic Slider uses `steps` (an integer number of intervals); its increment is `(m
 
 ## Checks
 
-`CheckRule` is `{condition, message}`. Conditions return `{valid, message?, code?, severity?}`. For example:
+`CheckRule` is `{condition, message}`; attach rules with `@checks`. Conditions return `{valid, message?, code?, severity?}`. For example:
 
 ```json
 {
@@ -37,7 +37,7 @@ Basic validators inside Wingman controls require the Basic catalogId above. `req
 
 <!-- A2UI-CATALOG:START -->
 
-A2UI 1.0; SDK 0.15.0. Generated signatures; `?` means optional.
+A2UI 1.0; SDK 0.16.1. Generated signatures; `?` means optional.
 
 ### Basic catalog
 
@@ -47,12 +47,12 @@ Every component also accepts { weight?: Weight }.
 
 `visible` and `disabled` are Wingman-only properties; Basic components reject them.
 
-- Button { checks?: CheckRule[], child: Child, variant?: "default"|"primary"|"borderless", action: Action }
-- TextField { checks?: CheckRule[], label: DynamicString, value?: DynamicString, placeholder?: DynamicString, variant?: "longText"|"number"|"shortText"|"obscured" }
-- CheckBox { checks?: CheckRule[], label: DynamicString, value: DynamicBoolean }
-- ChoicePicker { checks?: CheckRule[], label?: DynamicString, variant?: "multipleSelection"|"mutuallyExclusive", options: { label: DynamicString, value: string }[], value: DynamicStringList, displayStyle?: "checkbox"|"chips", filterable?: boolean }
-- Slider { checks?: CheckRule[], label?: DynamicString, min?: number, max: number, value: DynamicNumber, steps?: integer }
-- DateTimeInput { checks?: CheckRule[], value: DynamicString, enableDate?: boolean, enableTime?: boolean, min?: DynamicString, max?: DynamicString, label?: DynamicString }
+- Button { @checks?: CheckRule[], child: Child, variant?: "default"|"primary"|"borderless", action: Action }
+- TextField { @checks?: CheckRule[], label: DynamicString, value: DynamicString, placeholder?: DynamicString, variant?: "longText"|"number"|"shortText"|"obscured" }
+- CheckBox { @checks?: CheckRule[], label: DynamicString, value: DynamicBoolean }
+- ChoicePicker { @checks?: CheckRule[], label?: DynamicString, variant?: "multipleSelection"|"mutuallyExclusive", options: { label: DynamicString, value: string }[], value: DynamicStringList, displayStyle?: "checkbox"|"chips", filterable?: boolean }
+- Slider { @checks?: CheckRule[], label?: DynamicString, min?: number, max: number, value: DynamicNumber, steps?: integer }
+- DateTimeInput { @checks?: CheckRule[], value: DynamicString, enableDate?: boolean, enableTime?: boolean, min?: DynamicString, max?: DynamicString, label?: DynamicString }
 
 Functions:
 
@@ -68,13 +68,13 @@ Functions:
 
 Every component also accepts { visible?: DynamicBoolean, disabled?: DynamicBoolean, weight?: number }.
 
-- Select { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicString, options: { value: string, label: DynamicString }[] }
-- MultiSelect { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicStringList, options: { value: string, label: DynamicString }[] }
-- Segmented { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicString, options: { value: string, label: DynamicString }[] }
-- Radio { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicString, options: { value: string, label: DynamicString }[] }
-- Toggle { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicBoolean }
-- Stepper { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicNumber, min?: DynamicNumber, max?: DynamicNumber, step?: DynamicNumber, unit?: DynamicString }
-- Checklist { label?: DynamicString, description?: DynamicString, checks?: CheckRule[], value: DynamicStringList, items: (string|{ label: DynamicString, time?: DynamicValue, description?: DynamicString })[] }
-- Form { children: ChildList, action: Action, submit: DynamicString, checks?: CheckRule[] }
+- Select { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicString, options: { value: string, label: DynamicString }[] }
+- MultiSelect { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicStringList, options: { value: string, label: DynamicString }[] }
+- Segmented { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicString, options: { value: string, label: DynamicString }[] }
+- Radio { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicString, options: { value: string, label: DynamicString }[] }
+- Toggle { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicBoolean }
+- Stepper { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicNumber, min?: DynamicNumber, max?: DynamicNumber, step?: DynamicNumber, unit?: DynamicString }
+- Checklist { label?: DynamicString, description?: DynamicString, @checks?: CheckRule[], value: DynamicStringList, items: (string|{ label: DynamicString, time?: DynamicValue, description?: DynamicString })[] }
+- Form { children: ChildList, action: Action, submit: DynamicString, @checks?: CheckRule[] }
 
 <!-- A2UI-CATALOG:END -->

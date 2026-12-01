@@ -10,7 +10,7 @@ describe("skill autocomplete", () => {
     expect(skillTrigger("/", 1)).toEqual({ start: 0, end: 1, query: "" });
   });
 
-  it.each(["https://example.com/path", "/tmp/file", "hello@example.com", "\`/draft", "\`\`\`sh\n/draft", "a /draft "])(
+  it.each(["https://example.com/path", "/tmp/file", "hello@example.com", "`/draft", "```sh\n/draft", "a /draft "])(
     "ignores non-command context: %s",
     (value) => {
       expect(skillTrigger(value, value.length)).toBeNull();

@@ -61,7 +61,7 @@
         "value": {
           "@path": "/title"
         },
-        "checks": [
+        "@checks": [
           {
             "condition": {
               "@call": "required",

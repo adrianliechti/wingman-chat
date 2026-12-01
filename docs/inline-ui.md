@@ -1,6 +1,6 @@
 # Inline UI
 
-Inline UI embeds native interactive surfaces in assistant replies. Its wire contract is **A2UI v1.0 candidate**, pinned to `@a2ui/web_core@0.15.0`. AG-UI remains the agent event transport; A2UI owns UI messages, catalogs, bindings, data models and actions.
+Inline UI embeds native interactive surfaces in assistant replies. Its wire contract is **A2UI v1.0 candidate**, pinned to `@a2ui/web_core@0.16.1`. AG-UI remains the agent event transport; A2UI owns UI messages, catalogs, bindings, data models and actions.
 
 The Basic Catalog supplies 18 standard components. Wingman's versioned catalog supplies 24 extensions, including Chart, Table, Metric, Grid, Svg, Timeline, Form and richer controls. These use A2UI component naming and value bindings. Chart/table payloads are Wingman catalog contracts; A2UI does not standardize their data format.
 
@@ -50,7 +50,7 @@ Tests cover all 42 registered components with explicit wire fixtures, resolution
 
 The pinned SDK includes 43 upstream examples, all processed unchanged. Catalog snapshots and upstream examples must be reviewed whenever the SDK version changes; update the constant, persistence contract and generated references together. The SDK uses wire function-call schemas in `validationSchema`; generated signatures read their `args` schemas. The reserved `@index` function belongs to the protocol and must omit `catalogId`.
 
-SDK 0.15 accepts structured ValidationResult operands in its logical function invoker, so no local coercion adapter is needed. Saved messages with the former `"v1.0"` marker are normalized to `"1.0"` before validation. The runtime subscribes directly to surface actions so controls stay busy until submission completes, and rechecks intermediate binding errors against settled model state.
+SDK 0.16 coerces `DynamicBoolean` values by the protocol rules (only `"true"` among strings, non-zero numbers, ValidationResult `valid`), so no local coercion adapter is needed. Check rules use the v1.0 `@checks` key on Basic and Wingman controls; the SDK still reads legacy bare `checks` from saved transcripts. Saved messages with the former `"v1.0"` marker are normalized to `"1.0"` before validation. The runtime subscribes directly to surface actions so controls stay busy until submission completes, and rechecks intermediate binding errors against settled model state.
 
 Run `npm run check`, `npx vp test run`, `npx playwright test tests/browser/markdown.spec.ts tests/browser/inline-ui-gallery.spec.ts`, and `npm run build` when updating this integration.
 

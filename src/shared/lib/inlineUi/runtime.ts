@@ -3,6 +3,7 @@ import {
   MessageProcessor,
   NodeResolver,
   batchWrite,
+  type ComponentApi,
   type RendererToAgentMessage,
   type SurfaceModel,
   type Subscription,
@@ -87,7 +88,7 @@ export class InlineUiRuntime {
         }
       }
     };
-    const processor = new MessageProcessor(catalogs, undefined, {
+    const processor = new MessageProcessor<ComponentApi>(catalogs, undefined, {
       version: A2UI_VERSION,
       validationConfig: {
         targetVersion: A2UI_VERSION,
