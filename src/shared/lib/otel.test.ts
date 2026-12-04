@@ -7,7 +7,6 @@ import { trace, type Span } from "@opentelemetry/api";
 import { chat } from "@tanstack/ai";
 import { aiTelemetry } from "./otel";
 import { createSkillsProvider } from "@/features/skills/lib/skillsProvider";
-import { createMcpAgentChat } from "@/features/tools/lib/mcpAgent";
 
 vi.mock("@/shared/config", () => ({ getConfig: () => ({ client: new Client() }) }));
 
@@ -377,27 +376,4 @@ it("does not export unknown model-supplied skill identities", async () => {
   expect(load.attributes).not.toHaveProperty("wingman.skill.id");
   expect(load.attributes).not.toHaveProperty("gen_ai.skill.name");
   expect(JSON.stringify(telemetry.spans.map((span) => span.attributes))).not.toContain("Private");
-});
-
-it("keeps the MCP agent identity when invoked through the realtime tool boundary", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(finished(response([textItem("Done")]))));
-  const provider = createMcpAgentChat({ id: "internet", name: "Web research", tools: [] });
-  await provider.tools[0].execute(
-    { prompt: "Research" },
-    {
-      context: {
-        model: "model",
-        chatId: "voice-conversation",
-        elicit: async () => ({ action: "accept" }),
-      },
-      emitCustomEvent() {},
-    },
-  );
-  const child = telemetry.spans.find((span) => span.attributes["wingman.operation.name"] === provider.tools[0].name);
-  expect(child?.attributes).toMatchObject({
-    "gen_ai.agent.id": "mcp:internet",
-    "gen_ai.agent.name": "Web research",
-    "wingman.agent.kind": "delegated",
-    "gen_ai.conversation.id": "voice-conversation",
-  });
 });

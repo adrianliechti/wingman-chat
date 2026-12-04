@@ -57,8 +57,6 @@ func TestLoadYAMLCompatibility(t *testing.T) {
 	if err := os.WriteFile(filename, []byte(`
 - &defaults
   id: base
-  approval:
-    mode: individual
   headers:
     X-Tenant: "0123"
 - <<: *defaults
@@ -71,8 +69,8 @@ func TestLoadYAMLCompatibility(t *testing.T) {
 	var tools []Tool
 	loadYAML(filename, &tools)
 	want := []Tool{
-		{ID: "base", Approval: &Approval{Mode: ApprovalIndividual}, Headers: map[string]string{"X-Tenant": "0123"}},
-		{ID: "inherited", Approval: &Approval{Mode: ApprovalIndividual}, URL: "https://mcp.example.test/api", Headers: map[string]string{"X-Tenant": "0123"}},
+		{ID: "base", Headers: map[string]string{"X-Tenant": "0123"}},
+		{ID: "inherited", URL: "https://mcp.example.test/api", Headers: map[string]string{"X-Tenant": "0123"}},
 	}
 	if !reflect.DeepEqual(tools, want) {
 		t.Fatalf("YAML aliases or quoted strings changed: got %#v, want %#v", tools, want)
@@ -232,7 +230,7 @@ cost:
 	}
 }
 
-func TestMCPConfigReachesBrowser(t *testing.T) {
+func TestMCPConfigReachesBrowserWithoutLegacyApproval(t *testing.T) {
 	previous, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -260,6 +258,7 @@ func TestMCPConfigReachesBrowser(t *testing.T) {
   approval:
     mode: none
 - id: implicit-none
+  needsApproval: true
 `), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -278,11 +277,14 @@ func TestMCPConfigReachesBrowser(t *testing.T) {
 	if len(browser.Tools) != 4 || browser.Tools[0].URL != "" || browser.Tools[1].Headers["X-Tenant"] != "example" {
 		t.Fatalf("tools.yaml lost MCP fields: %s", data)
 	}
-	approvals := []*Approval{{Mode: ApprovalDelegated}, {Mode: ApprovalIndividual}, {Mode: ApprovalNone}, nil}
-	for i, expected := range approvals {
-		if !reflect.DeepEqual(browser.Tools[i].Approval, expected) {
-			t.Fatalf("tools.yaml lost approval for %s: %s", browser.Tools[i].ID, data)
+	wantIDs := []string{"managed", "direct", "explicit-none", "implicit-none"}
+	for i, id := range wantIDs {
+		if browser.Tools[i].ID != id {
+			t.Fatalf("tools.yaml lost MCP server %s: %s", id, data)
 		}
+	}
+	if strings.Contains(string(data), `"approval"`) || strings.Contains(string(data), `"needsApproval"`) {
+		t.Fatalf("browser config includes legacy approval settings: %s", data)
 	}
 	if browser.Bridge == nil || browser.Bridge.URL != "http://localhost:4242/" {
 		t.Fatalf("BRIDGE_URL changed its browser configuration contract: %s", data)

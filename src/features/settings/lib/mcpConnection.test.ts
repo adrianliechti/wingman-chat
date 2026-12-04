@@ -7,7 +7,6 @@ import { z } from "zod";
 import type { ElicitationResult } from "@/shared/types/elicitation";
 import { flattenToolSchema, MCPClient } from "./mcp";
 import { mcpToolName } from "./mcpToolNames";
-import { mcpAgentToolName } from "@/features/tools/lib/mcpAgent";
 import { createScriptToolbox } from "@/features/tools/lib/scriptTools";
 import { assistant, calls, testClient } from "@/shared/lib/test-support/ai";
 import { chatSession } from "@/shared/lib/test-support/chatSession";
@@ -75,8 +74,7 @@ afterEach(async () => {
 });
 
 describe("MCP discovery and call ownership with the real SDK", () => {
-  it.each(["none", "delegated"] as const)("preserves unresolved input references (%s)", async (mode) => {
-    provider = new MCPClient("test", "https://example.test/mcp", "Test", "Test", undefined, undefined, { mode });
+  it("preserves unresolved input references", async () => {
     const inputSchema = {
       type: "object" as const,
       properties: { value: { $ref: "#/$defs/DataExpressionValue" }, query: { type: "string" } },
@@ -100,8 +98,7 @@ describe("MCP discovery and call ownership with the real SDK", () => {
     const names = ["unresolved", "external", "valid"].map((name) => mcpToolName("test", name));
     expect(provider.isConnected()).toBe(true);
     expect(provider.tools.map((tool) => tool.name)).toEqual(names);
-    const tools = mode === "delegated" ? provider.chat!.tools[0].subagent!.tools : provider.tools;
-    expect(tools.map((tool) => tool.name)).toEqual(names);
+    const tools = provider.tools;
     const advertised = { ...flattenToolSchema(inputSchema), required: [] };
     expect(convertSchemaToJsonSchema(tools[0].inputSchema)).toEqual(advertised);
     expect(convertSchemaToJsonSchema(tools[1].inputSchema)).toEqual({ ...externalSchema, required: [] });
@@ -214,46 +211,7 @@ describe("MCP discovery and call ownership with the real SDK", () => {
     );
   });
 
-  it.each([undefined, "none", "individual", "delegated"] as const)(
-    "wraps tools in an isolated agent only for delegated approval (%s)",
-    async (mode) => {
-      const approval = mode === undefined ? undefined : { mode };
-      provider = new MCPClient("any", "https://example.test/mcp", "Any", "Any", undefined, undefined, approval);
-      list.mockResolvedValue({ tools: [tool("search"), tool("write")] });
-      await provider.connect();
-      expect(provider.tools.every((tool) => tool.needsApproval === (mode !== undefined && mode !== "none"))).toBe(true);
-      if (mode !== "delegated") {
-        expect(provider.chat).toBeUndefined();
-        if (mode === undefined || mode === "none") {
-          await provider.tools[0].execute({}, undefined);
-          expect(call).toHaveBeenCalledExactlyOnceWith("search");
-        }
-        return;
-      }
-      expect(provider.chat?.tools).toHaveLength(1);
-      const agent = provider.chat!.tools[0];
-      expect(agent.name).toBe(mcpAgentToolName("any"));
-      expect(agent.approval).toBe("prompt");
-      expect(agent.needsApproval).toBe(true);
-      expect(agent.subagent?.inheritHistory).toBe(false);
-      expect(agent.subagent?.tools.map((tool) => tool.name)).toEqual(
-        ["search", "write"].map((name) => mcpToolName("any", name)),
-      );
-      expect(agent.subagent?.tools.every((tool) => !tool.needsApproval)).toBe(true);
-      expect(createScriptToolbox({ scriptTools: provider.chat!.tools }, new AbortController().signal).list()).toEqual(
-        [],
-      );
-      const elicit = vi.fn();
-      await agent.subagent!.tools[0].execute({}, { context: { elicit }, emitCustomEvent() {} });
-      expect(call).toHaveBeenCalledExactlyOnceWith("search");
-      expect(elicit).not.toHaveBeenCalled();
-    },
-  );
-
-  it("validates nested tool arguments and asks for live approval even inside an interruptible chat run", async () => {
-    provider = new MCPClient("test", "https://example.test/mcp", "Test", "Test", undefined, undefined, {
-      mode: "individual",
-    });
+  it("validates nested tool arguments before sending them", async () => {
     list.mockResolvedValue({
       tools: [
         {
@@ -263,19 +221,12 @@ describe("MCP discovery and call ownership with the real SDK", () => {
       ],
     });
     await provider.connect();
-    const elicit = vi.fn().mockResolvedValueOnce({ action: "decline" }).mockResolvedValue({ action: "accept" });
     const setError = vi.fn();
     const signal = new AbortController().signal;
-    const tools = createScriptToolbox({ scriptTools: provider.tools, interruptible: true, elicit, setError }, signal);
+    const tools = createScriptToolbox({ scriptTools: provider.tools, interruptible: true, setError }, signal);
     const name = mcpToolName("test", "search");
     const args = { query: "public records" };
     await expect(tools.call(name, { query: 2 })).rejects.toThrow();
-    expect(elicit).not.toHaveBeenCalled();
-    await expect(tools.call(name, args)).rejects.toThrow("declined");
-    expect(elicit).toHaveBeenCalledWith(
-      expect.objectContaining({ approval: expect.objectContaining({ input: args }) }),
-      { signal },
-    );
     expect(call).not.toHaveBeenCalled();
     call.mockResolvedValueOnce({ content: [{ type: "text", text: "Source unavailable" }], isError: true });
     await expect(tools.call(name, args)).rejects.toThrow("Source unavailable");
@@ -287,9 +238,6 @@ describe("MCP discovery and call ownership with the real SDK", () => {
   it.each(["{ incomplete", '["draft-123"]', "123"])(
     "preserves MCP text that is not a complete JSON object (%s)",
     async (text) => {
-      provider = new MCPClient("test", "https://example.test/mcp", "Test", "Test", undefined, undefined, {
-        mode: "none",
-      });
       call.mockResolvedValue({ content: [{ type: "text", text }] });
       await provider.connect();
       const tools = createScriptToolbox({ scriptTools: provider.tools }, new AbortController().signal);

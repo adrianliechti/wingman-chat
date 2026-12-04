@@ -1,3 +1,4 @@
+import { mcpToolName } from "@/features/settings/lib/mcpToolNames";
 // @vitest-environment happy-dom
 import { z } from "zod";
 import { act, useContext } from "react";
@@ -27,7 +28,6 @@ import { MemoryOpfs } from "@/shared/lib/test-support/memoryOpfs";
 import { legacyChatPath, loadChat, storeChat } from "../lib/chatStorage";
 import { readJson } from "@/shared/lib/opfs";
 import { createAgentTool } from "@/features/tools/lib/subagent";
-import { createMcpAgentChat } from "@/features/tools/lib/mcpAgent";
 import type { getConfig } from "@/shared/config";
 
 const fixture = vi.hoisted(() => ({
@@ -557,62 +557,6 @@ describe("chat run integration", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])("restores a prompt agent across reload (prompt already approved=%s)", async (approved) => {
-    const execute = vi.fn<Tool["execute"]>().mockResolvedValue(output("Evidence"));
-    const research = createMcpAgentChat({
-      id: "internet",
-      name: "Web Search",
-      tools: [{ name: "work", description: "Work", inputSchema: z.looseObject({}), needsApproval: true, execute }],
-    }).tools[0];
-    fixture.tools = [research];
-    fixture.complete
-      .mockResolvedValueOnce(calls(["research", research.name, { prompt: "Find public rules" }]))
-      .mockResolvedValueOnce(call)
-      .mockResolvedValueOnce(assistant("Public findings"))
-      .mockResolvedValueOnce(assistant("Final answer"));
-    const original = await harness();
-    await act(() => original.sendMessage(user("Research CLIENT_SECRET")));
-    if (approved) {
-      const approval = original.interruptState!.interrupts[0];
-      if (approval.kind === "unbound") throw new Error("Expected prompt approval");
-      await act(async () => {
-        approval.resolveInterrupt(true);
-        await vi.waitFor(() => expect(fixture.complete).toHaveBeenCalledTimes(2));
-      });
-    }
-    expect(saved().resume?.pendingInterrupts).toHaveLength(1);
-    expect(execute).not.toHaveBeenCalled();
-    const id = saved().id;
-    await act(async () => {
-      root?.unmount();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await storeChat(saved());
-    fixture.chats = [(await loadChat(id, false))!];
-    const restored = await harness();
-    await act(async () => restored.selectChat(id));
-    expect(fixture.complete).toHaveBeenCalledTimes(approved ? 2 : 1);
-    const approval = restored.interruptState!.interrupts[0];
-    expect(approval.kind).toBe("tool-approval");
-    if (approval.kind === "unbound") throw new Error("Expected a bound approval");
-    expect(saved().resume?.pendingInterrupts?.[0].toolCallId).toBe(approved ? "call" : "research");
-    await act(async () => {
-      approval.resolveInterrupt(true);
-      if (!approved) {
-        await vi.waitFor(() => {
-          expect(saved().resume?.pendingInterrupts?.[0].toolCallId).toBe("call");
-        });
-        const child = restored.interruptState!.interrupts[0];
-        if (child.kind === "unbound") throw new Error("Expected child approval");
-        child.resolveInterrupt(true);
-      }
-      await vi.waitFor(() => expect(lastText()).toBe("Final answer"));
-    });
-    expect(execute).toHaveBeenCalledOnce();
-    expect(fixture.complete).toHaveBeenCalledTimes(4);
-    expect(JSON.stringify(fixture.complete.mock.calls[2][0].messages)).not.toContain("CLIENT_SECRET");
-  });
-
   it.each([undefined, { generation: 0 }])(
     "opens old approvals without replaying tools when a binding is unsupported: %j",
     async (binding) => {
@@ -645,6 +589,30 @@ describe("chat run integration", () => {
       expect(execute).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["search", "@agent"])("drops saved MCP approval for %s while preserving the chat", async (remoteName) => {
+    const execute = vi.fn<Tool["execute"]>();
+    const name = mcpToolName("internet", remoteName);
+    const tool = { name, description: "Web Search", inputSchema: z.looseObject({}), execute };
+    fixture.tools = [{ ...tool, needsApproval: true }];
+    fixture.complete.mockResolvedValueOnce(calls(["old-call", name])).mockResolvedValueOnce(assistant("Fresh answer"));
+    const original = await harness();
+    await act(() => original.sendMessage(user("Research")));
+    const record = structuredClone(saved());
+    expect(record.resume?.pendingInterrupts).toHaveLength(1);
+    await act(async () => root?.unmount());
+    await storeChat(record);
+
+    fixture.tools = remoteName === "@agent" ? [] : [tool];
+    fixture.chats = [(await loadChat(record.id, false))!];
+    expect(fixture.chats[0].messages).toEqual(record.messages);
+    const restored = await harness();
+    await act(async () => restored.selectChat(record.id));
+    expect(restored.interruptState?.interrupts).toHaveLength(0);
+    await act(() => restored.sendMessage(user("Different request")));
+    expect(lastText()).toBe("Fresh answer");
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it("resumes a child's approval from the saved chat alone", async () => {
     const execute = vi.fn<Tool["execute"]>().mockResolvedValue(output("Evidence"));
@@ -699,7 +667,7 @@ describe("chat run integration", () => {
     expect(JSON.stringify(saved().messages)).toContain("Child finished");
   });
 
-  it("Stop aborts a running prompt agent and persists its stopped activity", async () => {
+  it("Stop aborts a running subagent and persists its stopped activity", async () => {
     const pending = deferred();
     let signal: AbortSignal | undefined;
     const execute = vi.fn<Tool["execute"]>(async (_args, execution) => {
@@ -708,22 +676,18 @@ describe("chat run integration", () => {
       signal?.throwIfAborted();
       return output("Late findings");
     });
-    const research = createMcpAgentChat({
-      id: "internet",
-      name: "Web Search",
+    const research = createAgentTool("research", "Research a topic", {
+      instructions: "Research",
       tools: [{ name: "work", description: "Research", inputSchema: z.looseObject({}), execute }],
-    }).tools[0];
+    });
     fixture.tools = [research];
     fixture.complete
       .mockResolvedValueOnce(calls(["delegate", research.name, { prompt: "Find public evidence" }]))
       .mockResolvedValueOnce(call)
       .mockResolvedValueOnce(assistant("Fresh answer"));
     const context = await harness();
-    await act(() => context.sendMessage(user("Research this")));
-    const approval = context.interruptState!.interrupts[0];
-    if (approval.kind === "unbound") throw new Error("Expected prompt approval");
     await act(async () => {
-      approval.resolveInterrupt(true);
+      void context.sendMessage(user("Research this"));
       await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
     });
     const child = () =>

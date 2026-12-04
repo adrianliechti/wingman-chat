@@ -72,8 +72,6 @@ export type ElicitationSchema = {
 
 /** The exact tool input a person approves before it is sent. */
 export type ToolApproval = {
-  /** "prompt" shows `input.prompt` as the only information shared with an isolated agent. */
-  kind?: "prompt";
   /** Display name of the tool, e.g. "Web Fetch". */
   tool: string;
   /** Service that receives the input, when it isn't the tool itself. */
@@ -89,8 +87,6 @@ export type FormElicitation = {
   /** App-owned display name of the service requesting input. */
   source?: string;
   requestedSchema?: ElicitationSchema;
-  /** App-owned pre-call approval; never supplied by a remote MCP schema. */
-  approval?: ToolApproval;
   /** Local presentation hints for ask_questions; never alter a remote MCP schema. */
   presentation?: {
     kind: "questions";

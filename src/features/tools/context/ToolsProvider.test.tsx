@@ -6,7 +6,6 @@ import type { InstalledPlugin } from "@/features/plugins/lib/types";
 import type { Agent } from "@/features/agent/types/agent";
 import type { UIResourcePart, ToolResultPart } from "@tanstack/ai";
 import { McpAuthRequiredError } from "@/features/settings/lib/mcpAuth";
-import type { McpApproval } from "@/features/settings/lib/mcpConfig";
 import { ToolsProvider } from "./ToolsProvider";
 import { useToolsContext } from "../hooks/useToolsContext";
 
@@ -51,7 +50,6 @@ vi.mock("@/features/settings/lib/mcp", () => ({
     name: string;
     description: string;
     headers?: Record<string, string>;
-    approval?: McpApproval;
     constructor(
       id: string,
       url: string,
@@ -59,14 +57,12 @@ vi.mock("@/features/settings/lib/mcp", () => ({
       description: string,
       headers?: Record<string, string>,
       _icon?: unknown,
-      approval?: McpApproval,
     ) {
       this.id = id;
       this.url = url;
       this.name = name;
       this.description = description;
       this.headers = headers;
-      this.approval = approval;
     }
     isConnected() {
       return this.connected;
@@ -103,7 +99,6 @@ const client = () =>
   context.providers.find((provider) => provider.id === child) as unknown as {
     url: string;
     headers: Record<string, string>;
-    approval?: McpApproval;
     disconnect: ReturnType<typeof vi.fn>;
     onDisconnected: (() => void) | null;
   };
@@ -145,42 +140,15 @@ it("enables the owner when a child is requested and disconnects every child when
   expect(JSON.parse(localStorage.getItem("app_tools")!)).toEqual([]);
 });
 
-it.each([undefined, "none", "individual", "delegated"] as const)(
-  "applies plugin MCP approval mode %s without reconnecting for an equivalent object",
+it.each(["individual", "delegated"])(
+  "connects installed plugin MCP servers with old approval mode %s",
   async (mode) => {
-    const approval = mode === undefined ? undefined : { mode };
-    fixture.plugins[0].mcpServers![0].approval = approval;
+    Object.assign(fixture.plugins[0].mcpServers![0], { approval: { mode } });
     await render();
     await settle();
-    const original = client();
-    expect(original.approval).toEqual(approval);
-    fixture.plugins = [
-      {
-        ...fixture.plugins[0],
-        mcpServers: [
-          { ...fixture.plugins[0].mcpServers![0], approval: mode === undefined ? { mode: "none" } : { mode } },
-        ],
-      },
-    ];
-    await render();
+    await act(async () => context.setProviderEnabled(owner, true));
     await settle();
-    expect(client()).toBe(original);
-    expect(original.disconnect).not.toHaveBeenCalled();
-    fixture.plugins = [
-      {
-        ...fixture.plugins[0],
-        mcpServers: [
-          {
-            ...fixture.plugins[0].mcpServers![0],
-            approval: { mode: mode === "individual" ? "delegated" : "individual" },
-          },
-        ],
-      },
-    ];
-    await render();
-    await settle();
-    expect(client()).not.toBe(original);
-    expect(original.disconnect).toHaveBeenCalledOnce();
+    expect(context.getProviderState(child)).toBe("connected");
   },
 );
 

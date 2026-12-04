@@ -146,8 +146,6 @@ export type Tool = Omit<WorkspaceTool, "inputSchema"> & {
       };
   title?: string;
   icon?: string;
-  /** The user reviews the `prompt` once before an isolated agent starts. */
-  approval?: "prompt";
   /** Chat uses a native defineAgent; execute remains the realtime tool boundary. */
   subagent?: {
     /** Defaults to the caller's model. */
@@ -156,7 +154,7 @@ export type Tool = Omit<WorkspaceTool, "inputSchema"> & {
     tools: Tool[];
     runtimeContext?: string;
     middleware?: ChatMiddleware[];
-    /** False runs on the approved prompt alone, without parent history or tool-context callbacks. */
+    /** False runs on the supplied prompt alone, without parent history or tool-context callbacks. */
     inheritHistory?: boolean;
     /** Optional bounds for a delegated run, including its tools and middleware. */
     maxIterations?: number;

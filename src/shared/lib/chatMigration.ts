@@ -23,6 +23,7 @@ import {
   type UIMessage,
   type UIResourcePart,
 } from "@tanstack/ai";
+import { MCP_TOOL_PREFIX } from "@/features/settings/lib/mcpToolNames";
 import type { Chat, MessageError, MessageUsage, Model } from "@/shared/types/chat";
 import {
   artifactRefPart,
@@ -655,7 +656,11 @@ export function normalizeStoredChat(stored: StoredChat | LegacyStoredChat): Stor
     return typeof baseSeq === "number" ? { ...migrated, baseSeq } : migrated;
   }
   if (stored.version !== STORED_CHAT_VERSION) return stored;
-  if (stored.resume?.pendingInterrupts?.some((interrupt) => !readInterruptBinding(interrupt))) {
+  const unsupportedInterrupt = stored.resume?.pendingInterrupts?.some((interrupt) => {
+    const binding = readInterruptBinding(interrupt);
+    return !binding || (binding.kind === "tool-approval" && binding.toolName.startsWith(MCP_TOOL_PREFIX));
+  });
+  if (unsupportedInterrupt) {
     // A partial batch cannot resume safely. Keep the transcript and let the
     // next message start a fresh run; loadChat preserves the original record.
     warn(stored.id, "cleared a pending run with unsupported interrupt bindings");

@@ -5,7 +5,6 @@ import type { Model, Tool, ToolProvider } from "@/shared/types/chat";
 import { createSkillsProvider } from "@/features/skills/lib/skillsProvider";
 import { useChatContext, type ChatContext } from "./useChatContext";
 import inlineUiInstructions from "../prompts/inline-ui.txt?raw";
-import { createMcpAgentChat } from "@/features/tools/lib/mcpAgent";
 
 const state = vi.hoisted(() => ({
   client: { listModels: vi.fn(async () => []) },
@@ -94,22 +93,18 @@ describe("chat prompt context", () => {
     expect(restricted.middleware(selected)).toEqual([]);
   });
 
-  it("gives the main chat and generic delegates only the per-prompt agent entry point", () => {
+  it("exposes MCP search directly to chat and generic subagents", () => {
     const search = {
       name: "private_search",
       description: "Search",
       inputSchema: z.strictObject({}),
       execute: async () => [],
     };
-    const chat = createMcpAgentChat({ id: "internet", name: "Web Search", tools: [search] });
-    const research = chat.tools[0];
-    state.providers = [{ id: "internet", name: "Web Search", tools: [search], chat }];
+    state.providers = [{ id: "internet", name: "Web Search", tools: [search] }];
     const available = context().tools();
-    expect(available).toContain(research);
-    expect(available).not.toContain(search);
+    expect(available).toContain(search);
     const delegate = available.find((tool) => tool.name === "agent")!;
-    expect(delegate.subagent?.tools).toContain(research);
-    expect(delegate.subagent?.tools).not.toContain(search);
+    expect(delegate.subagent?.tools).toContain(search);
   });
 
   it.each(["chat", "voice"] as const)("limits artifact opening to the parent in %s", (mode) => {

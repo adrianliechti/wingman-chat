@@ -37,22 +37,19 @@ export function createAgentTool(
   name: string,
   description: string,
   spec: NonNullable<Tool["subagent"]>,
-  options: { client?: Client; title?: string; approval?: "prompt"; agentIdentity?: AgentIdentity } = {},
+  options: { client?: Client } = {},
 ): Tool {
   const isolated = spec.inheritHistory === false;
-  const agentIdentity: AgentIdentity = options.agentIdentity ?? {
+  const agentIdentity: AgentIdentity = {
     id: `builtin:${name}`,
-    name: options.title ?? name,
+    name,
     kind: "builtin",
   };
   return {
     name,
     telemetry: { agent: agentIdentity },
-    title: options.title,
     subagent: spec,
     description,
-    needsApproval: !!options.approval,
-    approval: options.approval,
     inputSchema: z.strictObject({
       prompt: z
         .string()
@@ -70,17 +67,6 @@ export function createAgentTool(
       const prompt = base ? (spec.brief?.(args) ?? base).trim() : "";
       if (!prompt) return [{ type: "text", content: "Error: prompt is required" }];
       const model = spec.model ?? ctx?.model;
-      if (options.approval) {
-        if (!ctx?.elicit)
-          return [{ type: "text", content: "This task requires confirmation, which is unavailable in this context." }];
-        const answer = await ctx.elicit({
-          message: `${description}\n\n${prompt}`,
-          approval: { kind: options.approval, tool: options.title ?? name, input: { prompt } },
-        });
-        parentSignal?.throwIfAborted();
-        if (answer.action !== "accept") return [{ type: "text", content: "Cancelled by user." }];
-      }
-
       try {
         const timeout = spec.timeoutMs ? AbortSignal.timeout(spec.timeoutMs) : undefined;
         const signal = timeout && parentSignal ? AbortSignal.any([parentSignal, timeout]) : (timeout ?? parentSignal);

@@ -111,51 +111,6 @@ it.each(["Decline", "Cancel"])("preserves the remote %s action without submittin
   expect(onResolve).toHaveBeenCalledExactlyOnceWith({ action: label.toLowerCase() });
 });
 
-it("shows only the request itself for direct approval and resolves after an explicit action", async () => {
-  const onResolve = vi.fn();
-  const instructions = "Find **primary sources**\nhttps://example.test/?a=1&b=2";
-  await act(async () =>
-    root.render(
-      <ChatMessageElicitation
-        toolName="web_research"
-        elicitation={{
-          message: "Fallback for nonvisual clients",
-          approval: {
-            tool: "Web research",
-            source: "Web Search",
-            input: { instructions, max_sources: 8 },
-            primary: ["instructions"],
-          },
-        }}
-        onResolve={onResolve}
-      />,
-    ),
-  );
-  expect(container.querySelector("h3")?.textContent).toBe("Allow Web research?");
-  expect(container.querySelector("p:not(h3 p)")?.textContent).toBe(instructions);
-  expect(container.textContent).toContain("Web Search");
-  expect(container.textContent).not.toContain("Max sources");
-  expect(container.textContent).not.toContain("Fallback for nonvisual clients");
-  expect(container.querySelector("details, pre")).toBeNull();
-  expect(onResolve).not.toHaveBeenCalled();
-  await click([...container.querySelectorAll("button")].find((button) => button.textContent === "Allow")!);
-  expect(onResolve).toHaveBeenCalledExactlyOnceWith({ action: "accept", content: {} });
-});
-
-it("lists every argument when none reads as the request", async () => {
-  await act(async () =>
-    root.render(
-      <ChatMessageElicitation
-        toolName="remote"
-        elicitation={{ message: "", approval: { tool: "Resize", input: { width: 640, keep_ratio: true } } }}
-        onResolve={vi.fn()}
-      />,
-    ),
-  );
-  expect(container.textContent).toContain("Width640");
-  expect(container.textContent).toContain("Keep ratioYes");
-});
-
 it.each(["Allow", "Decline", "Cancel"])("resolves a schema-free confirmation with %s", async (label) => {
   const onResolve = vi.fn();
   await act(async () =>

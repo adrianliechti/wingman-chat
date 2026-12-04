@@ -378,14 +378,8 @@ are validated again after resume and retain the typed `{ answered, answers }`
 result contract. Completed tool messages show readable answer summaries using
 the original question and option labels, including after reload. Skip retains
 the existing `{ answered: false, action: "decline" }` contract.
-Image confirmations and per-prompt agent tools use native approval. An MCP server
-configured with `approval: { mode: "delegated" }` is exposed to chat as one isolated agent
-tool; its card shows the read-only `prompt`, and declining lets the model propose
-another. Approval happens before starting the child; the server tools inside it require no further approval.
-Per-prompt agents use the same persistence as other native approvals. Pending approvals
-are restored on reload, and an approved prompt remains approved when its continuation resumes.
-Legacy MCP transport elicitation and realtime still use the small live-callback
-bridge because those requests cannot be resumed by replaying the tool.
+Image confirmations use native approval. MCP form and URL elicitation use a live
+callback because transport requests cannot be resumed by replaying the tool.
 
 [Client persistence](https://tanstack.com/ai/latest/docs/persistence/client-persistence)
 saves messages and pending interrupt descriptors through the existing store.
@@ -487,13 +481,7 @@ for input. They inherit selected capabilities, attachment preparation, workspace
 access, and cancellation. Their artifact mutations
 reach parent verification. Realtime's `agent` tool uses the same one-shot runner
 and returns the final text because the voice protocol has no nested chat cards.
-Per-prompt MCP agents, such as web research, use the same `defineAgent` path with
-the server's tools. They receive the human-approved prompt and their own results.
-Prompt-only children do not inherit parent history, tool-context callbacks, shared middleware,
-attachment preparation, memory or profile context. Search and fetch
-progress use native child parts during execution and ordinary child messages in
-storage and the UI, replacing the separate research runner
-and manually maintained parent status. Realtime delivers native assistant messages with tool-call/result parts and UI resources
+Realtime delivers native assistant messages with tool-call/result parts and UI resources
 to storage. Tool metadata and failures live on the result; only the tool's text output
 reaches the voice model. Its confirmation callback remains live during the session.
 The chat renders one disclosure per child conversation. A child's parent tool

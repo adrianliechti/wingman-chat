@@ -2,8 +2,6 @@ import { expect, test as base, type Locator, type Page } from "@playwright/test"
 import { mcpToolName } from "../../src/features/settings/lib/mcpToolNames";
 import { isolateOpfs } from "./helpers/opfs";
 
-const AGENT_TOOL_NAME = mcpToolName("internet", "@agent");
-
 base("native TanStack phases survive prebundling and a persisted wire round trip", async ({ page }) => {
   await page.goto("/tests/browser/fixtures/markdown.html");
   const replay = await page.evaluate(async (modulePath) => {
@@ -933,9 +931,7 @@ for (const feature of [
   { name: "web_search", label: "Web Search" },
   { name: "web_fetch", label: "Web Fetch" },
 ]) {
-  test(`approved research can use ${feature.name} without another prompt and remains usable on a narrow screen`, async ({
-    page,
-  }, info) => {
+  test(`runs ${feature.name} directly and displays progress and results`, async ({ page }, info) => {
     const errors: string[] = [];
     let remoteCalls = 0;
     const instructions =
@@ -954,7 +950,6 @@ for (const feature of [
               query: "Coverage and reliability",
               max_chars: 4096,
             };
-    const originalViewport = page.viewportSize()!;
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/fixture-research-mcp", async (route) => {
       if (route.request().method() !== "POST") return route.fulfill({ status: 405 });
@@ -1003,75 +998,19 @@ for (const feature of [
     await discovery;
     await expect(page.getByRole("button", { name: "Fixture", exact: true })).toBeVisible();
     const input = page.getByRole("textbox", { name: "Chat message input" });
-    await input.fill("Research this topic for CLIENT_SECRET");
+    await input.fill("Research this topic");
     await input.press("Enter");
-    await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().tools)).toContain(AGENT_TOOL_NAME);
-    expect(await page.evaluate(() => window.reactUiE2E.state().tools)).not.toContain(
-      mcpToolName("internet", feature.name),
-    );
-    await page.evaluate(({ name, args }) => window.reactUiE2E.callTool(name, args), {
-      name: AGENT_TOOL_NAME,
-      args: { prompt: instructions },
-    });
-    const requests = page.getByLabel("Agent requests");
-    const approve = requests.getByRole("button", { name: "Allow", exact: true });
-    await expect(approve).toBeVisible();
-    await expect(page.getByRole("button", { name: "Latest", exact: true })).toHaveCount(0);
-    await expect(requests.getByRole("heading", { name: "Allow Web Search?", exact: true })).toBeVisible();
-    await expect(page.locator("footer").getByLabel("Agent requests")).toHaveCount(0);
-    expect(
-      await requests.evaluate(
-        (element) =>
-          element.getBoundingClientRect().top >= element.previousElementSibling!.getBoundingClientRect().bottom,
-      ),
-    ).toBe(true);
-    await expect(requests.getByLabel("Prompt shared with Web Search")).toHaveText(instructions);
-    await expect(requests.getByRole("textbox")).toHaveCount(0);
-    await expect(requests.locator("pre, details")).toHaveCount(0);
-    await page.screenshot({ path: info.outputPath("approval.png") });
-    await page.setViewportSize({ width: 390, height: 750 });
-    const label = requests.getByRole("heading", { name: "Allow Web Search?" });
-    await expect(label).toBeVisible();
-    expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(approve).toBeVisible();
-    await expect(page.getByRole("button", { name: "Latest", exact: true })).toHaveCount(0);
-    for (const name of ["Allow", "Decline", "Cancel"]) {
-      const button = requests.getByRole("button", { name, exact: true });
-      // Resizing animates the sidebar and chat layout; wait for the button to be unobstructed.
-      await expect
-        .poll(() =>
-          button.evaluate((element) => {
-            const rect = element.getBoundingClientRect();
-            return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
-          }),
-        )
-        .toBe(true);
-    }
-    await page.screenshot({ path: info.outputPath("approval-narrow.png") });
-    await page.setViewportSize(originalViewport);
-    expect(remoteCalls).toBe(0);
-    await approve.click();
-    await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
-    const card = page.locator('[class~="group/subagent"]');
-    await expect(card).not.toHaveAttribute("open");
-    await card.locator("summary").click();
-    expect(remoteCalls).toBe(0);
-    expect(await page.evaluate(() => JSON.stringify(window.reactUiE2E.state().input))).not.toContain("CLIENT_SECRET");
-    expect(await page.evaluate(() => JSON.stringify(window.reactUiE2E.state().input))).not.toContain("Question 119");
-    await page.evaluate(({ name, args }) => window.reactUiE2E.callTool(name, args), {
-      name: mcpToolName("internet", feature.name),
-      args,
-    });
+    const toolName = mcpToolName("internet", feature.name);
+    await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().tools)).toContain(toolName);
+    await page.evaluate(({ name, args }) => window.reactUiE2E.callTool(name, args), { name: toolName, args });
     await expect(page.getByText("Searching sources", { exact: true })).toBeVisible();
     expect(remoteCalls).toBe(1);
-    expect(await page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
-    await expect(requests).toHaveCount(0);
+    await expect(page.getByLabel("Agent requests")).toHaveCount(0);
     await page.evaluate(() => window.reactUiE2E.researchProgress(2, "Reading sources", 4));
     await expect(page.getByText("Reading sources · 50%", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("progress.png") });
     await page.evaluate(() => window.reactUiE2E.finishResearch());
-    await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(3);
+    await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
     await expect(page.getByText("Reading sources · 50%", { exact: true })).toHaveCount(0);
     const result = page.getByRole("button", { name: feature.label, exact: false });
     await expect(result).toBeVisible();
@@ -1082,11 +1021,9 @@ for (const feature of [
     await page.setViewportSize({ width: 390, height: 750 });
     await expect(result).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.evaluate(() => window.reactUiE2E.finish("Public report with sources"));
-    await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(4);
     await page.evaluate(() => window.reactUiE2E.finish("Here is the answer"));
     await expect(page.locator('[data-role="assistant"]').last()).toContainText("Here is the answer");
-    await expect(requests).toHaveCount(0);
+    await expect(page.getByLabel("Agent requests")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Used 2 tools", exact: true })).toHaveCount(0);
     await page.evaluate(() => window.reactUiE2E.flush());
     expect(errors).toEqual([]);

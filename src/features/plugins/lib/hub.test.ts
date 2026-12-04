@@ -15,18 +15,12 @@ async function download(server: Record<string, unknown>) {
   return downloadHubPlugin("https://hub.example.test", { id: "test", source: "test" });
 }
 
-it.each([undefined, "none", "individual", "delegated"] as const)(
-  "preserves plugin MCP approval mode %s",
-  async (mode) => {
-    const approval = mode === undefined ? undefined : { mode };
-    const result = await download({ approval });
-    expect(result.mcpServers[0].approval).toEqual(approval);
-  },
-);
-
-it.each([{ approval: "prompt" }, { approval: { mode: "always" } }, { needsApproval: true }])(
-  "rejects invalid plugin approval instead of losing it: %j",
-  async (server) => {
-    await expect(download(server)).rejects.toMatchObject({ kind: "invalid" });
-  },
-);
+it.each([
+  { approval: { mode: "none" } },
+  { approval: { mode: "individual" } },
+  { approval: { mode: "delegated" } },
+  { needsApproval: true },
+])("ignores old plugin approval settings: %j", async (settings) => {
+  const result = await download(settings);
+  expect(result.mcpServers).toEqual([{ name: "research", type: "http", url: "https://example.test/mcp" }]);
+});

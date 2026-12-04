@@ -241,27 +241,6 @@ function withoutAbandonedCalls(messages: UIMessage[]): UIMessage[] {
   });
 }
 
-function withSubagentApprovals(messages: UIMessage[], tools: Tool[]): UIMessage[] {
-  const approvals = new Set(approvalTools(tools).map((tool) => tool.name));
-  return mapMessages(messages, (message) => {
-    const started = new Set(
-      message.parts.flatMap((part) => (part.type === "subagent" ? [part.subagent.parentToolCallId] : [])),
-    );
-    return {
-      ...message,
-      parts: message.parts.map((part) =>
-        part.type === "tool-call" && approvals.has(part.name) && started.has(part.id)
-          ? {
-              ...part,
-              state: "approval-responded",
-              approval: { id: part.approval?.id ?? part.id, needsApproval: true, approved: true },
-            }
-          : part,
-      ),
-    };
-  });
-}
-
 /** Browser-local connection stream. chat() owns every model/tool iteration. */
 export async function* streamRun(
   client: Client,
@@ -499,7 +478,7 @@ export async function* streamRun(
     });
     const stream = chat({
       adapter,
-      messages: hooks.resume?.length ? withSubagentApprovals(messages, tools) : withoutAbandonedCalls(messages),
+      messages: hooks.resume?.length ? messages : withoutAbandonedCalls(messages),
       systemPrompts: [instructions],
       tools: nativeTools,
       ...(agents.length ? { subagents: { agents } } : {}),

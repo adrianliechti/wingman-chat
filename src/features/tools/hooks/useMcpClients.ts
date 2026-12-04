@@ -54,7 +54,6 @@ export function useMcpClients(servers: readonly McpServerDefinition[], desired: 
         definition.description,
         definition.headers,
         definition.icon,
-        definition.approval,
         definition.source === "plugin" && definition.ownerId?.startsWith("plugin:")
           ? definition.ownerId.slice("plugin:".length)
           : undefined,

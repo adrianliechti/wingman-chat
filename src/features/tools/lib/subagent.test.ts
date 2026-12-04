@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({ complete: vi.fn() }));
 vi.mock("@/shared/config", () => ({ getConfig: () => ({ client: testClient(state.complete) }) }));
 
 describe("subagent invocation identity", () => {
-  it("runs the approved brief without exposing parent callbacks in direct isolated execution", async () => {
+  it("runs the supplied brief without exposing parent callbacks in direct isolated execution", async () => {
     const content = vi.fn(() => []);
     const elicit = vi.fn().mockResolvedValue({ action: "accept", content: {} });
     let child: ToolContext | undefined;
@@ -38,16 +38,16 @@ describe("subagent invocation identity", () => {
           },
         ],
       },
-      { client: testClient(complete), approval: "prompt" },
+      { client: testClient(complete) },
     );
     await tool.execute(
-      { prompt: "Approved public brief" },
+      { prompt: "Public brief" },
       { context: { content, elicit, chatId: "PRIVATE_CHAT" }, emitCustomEvent() {} },
     );
-    expect(elicit).toHaveBeenCalledOnce();
+    expect(elicit).not.toHaveBeenCalled();
     expect(complete).toHaveBeenCalledTimes(2);
     for (const [request] of complete.mock.calls) {
-      expect(JSON.stringify(request.messages)).toContain("Approved public brief");
+      expect(JSON.stringify(request.messages)).toContain("Public brief");
     }
     expect(child).not.toHaveProperty("content");
     expect(child).not.toHaveProperty("elicit");

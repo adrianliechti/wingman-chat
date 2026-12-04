@@ -1,7 +1,9 @@
 const slug = (value: string, limit: number) => value.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, limit) || "tool";
 
-export function mcpToolPrefix(serverId: string): string {
-  return `mcp__${slug(serverId, 16)}__`;
+export const MCP_TOOL_PREFIX = "mcp__";
+
+function mcpToolPrefix(serverId: string): string {
+  return `${MCP_TOOL_PREFIX}${slug(serverId, 16)}__`;
 }
 
 /** Stable provider-safe names; original names remain the remote protocol keys. */

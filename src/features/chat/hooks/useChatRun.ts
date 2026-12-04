@@ -29,8 +29,6 @@ import { useChatElicitation } from "./useChatElicitation";
 import { createAttachmentLoader } from "../lib/chatAttachments";
 import { useToolsContext } from "@/features/tools/hooks/useToolsContext";
 import { useAgents } from "@/features/agent/hooks/useAgents";
-import { mcpToolPrefix } from "@/features/settings/lib/mcpToolNames";
-import { ProviderState } from "@/shared/types/chat";
 import { beginMemoryRun, enqueueMemoryLearning } from "@/features/agent/lib/memoryLearning";
 import { recallMemory } from "@/features/agent/lib/memoryRecall";
 import { reconcileMemorySources } from "@/features/agent/lib/memorySources";
@@ -46,7 +44,7 @@ interface Session {
   /** The record messages this runtime last loaded or saved. */
   persisted?: UIMessage[];
   interrupts: ChatInterruptState | null;
-  toolWaiters: Set<() => void>;
+  skillWaiters: Set<() => void>;
   pendingSends: Map<string, () => void>;
 }
 
@@ -97,7 +95,7 @@ export function useChatRun({
       native: [],
       hydrated: null,
       interrupts: null,
-      toolWaiters: new Set(),
+      skillWaiters: new Set(),
       pendingSends: new Map(),
     }),
     [threadId],
@@ -108,33 +106,16 @@ export function useChatRun({
     return () => {
       storageOwnerRef.current = null;
       void finishStoppedChatBackups(session.id);
-      for (const resolve of session.toolWaiters) resolve();
-      session.toolWaiters.clear();
+      for (const resolve of session.skillWaiters) resolve();
+      session.skillWaiters.clear();
     };
   }, [session]);
   const tools = useMemo(() => approvalTools(chatTools()), [chatTools]);
-  const { providers, getProviderState, isProviderEnabled, getSkillsProvider, skillsLoading } = useToolsContext();
-  const toolNames = new Set(tools.map((tool) => tool.name));
-  const isAwaitingTools = (names: string[]) =>
-    skillsLoading ||
-    names.some(
-      (name) =>
-        !toolNames.has(name) &&
-        providers.some((provider) => {
-          const state = getProviderState(provider.id);
-          return (
-            name.startsWith(mcpToolPrefix(provider.id)) &&
-            (isProviderEnabled?.(provider.id) ?? true) &&
-            (state === ProviderState.Disconnected ||
-              state === ProviderState.Initializing ||
-              state === ProviderState.Authenticating)
-          );
-        }),
-    );
-  const awaitingTools = useRef(isAwaitingTools);
+  const { getSkillsProvider, skillsLoading } = useToolsContext();
+  const awaitingSkills = useRef(skillsLoading);
   useLayoutEffect(() => {
-    awaitingTools.current = isAwaitingTools;
-  });
+    awaitingSkills.current = skillsLoading;
+  }, [skillsLoading]);
   // Realtime and legacy MCP URL requests have a live transport callback.
   // Chat forms and tool approvals use ChatClient's durable interrupts below.
   const { pendingElicitation, requestElicitation, resolveElicitation, completeElicitation, clearElicitation } =
@@ -328,22 +309,10 @@ export function useChatRun({
         const saved = getChat(session.id) ?? (chatId === session.id ? await loadChat(session.id) : undefined);
         // Keep sends gated until personal/plugin skills are available, including
         // resources explicitly selected in a saved conversation.
-        // TanStack binds persisted approvals once at hydration. Its current
-        // updateTools does not rebind an approval hydrated before MCP discovery.
-        const pendingIds = new Set(saved?.resume?.pendingInterrupts?.map((interrupt) => interrupt.toolCallId));
-        const names: string[] = [];
-        const collect = (messages: UIMessage[]) => {
-          for (const message of messages)
-            for (const part of message.parts) {
-              if (part.type === "tool-call" && pendingIds.has(part.id)) names.push(part.name);
-              if (part.type === "subagent") collect(part.subagent.messages);
-            }
-        };
-        if (saved) collect(saved.messages);
         await Promise.resolve();
-        while (storageOwnerRef.current === session && awaitingTools.current(names))
+        while (storageOwnerRef.current === session && awaitingSkills.current)
           await new Promise<void>((resolve) => {
-            session.toolWaiters.add(resolve);
+            session.skillWaiters.add(resolve);
           });
         if (!saved) return null;
         session.hydrated = { messages: saved.messages, resume: saved.resume };
@@ -414,9 +383,9 @@ export function useChatRun({
   });
   // Runs after useChat's tool-registration effect, before releasing hydration.
   useEffect(() => {
-    for (const resolve of session.toolWaiters) resolve();
-    session.toolWaiters.clear();
-  }, [session, tools, providers, getProviderState, skillsLoading]);
+    for (const resolve of session.skillWaiters) resolve();
+    session.skillWaiters.clear();
+  }, [session, skillsLoading]);
   useEffect(() => {
     setStreamingMessage(null);
     clearElicitation();

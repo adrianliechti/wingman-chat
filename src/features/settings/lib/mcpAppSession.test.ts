@@ -152,32 +152,10 @@ it("restores initial inputs and structured results without executing the tool ag
   expect(second).toHaveBeenCalledWith("disconnect");
 });
 
-it.each(["individual", "delegated"] as const)("prevents MCP apps from bypassing %s approval", async (mode) => {
-  const callTool = vi.fn();
-  const client = { capabilities: {}, callTool } as unknown as NativeMCPClient;
-  const provider = new MCPClient("test", "https://example.test/mcp", "Test", "Test", undefined, undefined, { mode });
-  (provider as unknown as { client: NativeMCPClient }).client = client;
-  provider.toolDefinitions.set("app", tool);
-  const restored = await provider.restoreToolUI(savedApp(resource.content), {}, savedResult(), {});
-  const handler = restored.handlers.oncalltool!;
-  await expect(handler({ name: "app", arguments: {} }, {} as Parameters<typeof handler>[1])).rejects.toThrow(
-    "requires tool approval in chat",
-  );
-  expect(callTool).not.toHaveBeenCalled();
-});
-
-it.each([undefined, "none"] as const)("allows MCP app calls without approval for mode %s", async (mode) => {
+it("allows MCP app calls for app-visible tools", async () => {
   const callTool = vi.fn().mockResolvedValue({ content: [] });
   const client = { capabilities: {}, callTool } as unknown as NativeMCPClient;
-  const provider = new MCPClient(
-    "test",
-    "https://example.test/mcp",
-    "Test",
-    "Test",
-    undefined,
-    undefined,
-    mode === undefined ? undefined : { mode },
-  );
+  const provider = new MCPClient("test", "https://example.test/mcp", "Test", "Test");
   (provider as unknown as { client: NativeMCPClient }).client = client;
   provider.toolDefinitions.set("app", tool);
   const restored = await provider.restoreToolUI(savedApp(resource.content), {}, savedResult(), {});

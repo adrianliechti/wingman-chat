@@ -1,6 +1,5 @@
 import { Globe } from "lucide-react";
 import { internetToolPresentation } from "@/features/tools/lib/internetPresentation";
-import { createMcpAgentChat } from "@/features/tools/lib/mcpAgent";
 import {
   getToolUiResourceUri,
   isToolVisibilityAppOnly,
@@ -28,7 +27,6 @@ import { browserMcpTransport } from "./mcpTransport";
 import { trace } from "@opentelemetry/api";
 import { withAbort, followAbortSignal } from "@/shared/lib/abortSignals";
 import { getToolDisplayName } from "@/shared/lib/utils";
-import { primaryInputKeys } from "@/shared/lib/toolInput";
 import { textToDataUrl } from "@/shared/lib/fileContent";
 import type { ContentPart, ToolResultPart, UIResourcePart } from "@tanstack/ai";
 import { mediaDataUrl, mediaFromDataUrl, toolResultContent } from "@/shared/lib/messages";
@@ -38,7 +36,6 @@ import { BrowserOAuthClientProvider, McpAuthRequiredError } from "./mcpAuth";
 import { McpAuthorizationPending, mcpAuthFetch } from "./mcpAuthFetch";
 import { mcpToolName } from "./mcpToolNames";
 import { convertMcpToolSchema } from "./mcpToolSchema";
-import type { McpApproval } from "./mcpConfig";
 
 import {
   buildHostCapabilities,
@@ -73,7 +70,6 @@ export class MCPClient implements ToolProvider {
   icon?: ToolIcon;
   instructions?: string;
   tools: Tool[] = [];
-  chat?: ToolProvider["chat"];
   toolDefinitions = new Map<string, MCPTool>();
   onAuthenticating: (() => void) | null = null;
   onAuthComplete: (() => void) | null = null;
@@ -96,7 +92,6 @@ export class MCPClient implements ToolProvider {
   readonly name: string;
   readonly description: string;
   readonly headers?: Record<string, string>;
-  readonly approval: McpApproval;
   readonly pluginId?: string;
   private readonly configIcon?: ToolIcon;
 
@@ -107,7 +102,6 @@ export class MCPClient implements ToolProvider {
     description: string,
     headers?: Record<string, string>,
     configIcon?: ToolIcon,
-    approval?: McpApproval,
     pluginId?: string,
   ) {
     this.id = id;
@@ -116,7 +110,6 @@ export class MCPClient implements ToolProvider {
     this.description = description;
     this.headers = headers;
     this.configIcon = id === "internet" ? Globe : configIcon;
-    this.approval = approval ?? { mode: "none" };
     this.pluginId = pluginId;
     this.icon = this.configIcon ?? new URL("icon", url.endsWith("/") ? url : `${url}/`).href;
     this.authProvider = new BrowserOAuthClientProvider(id, url);
@@ -309,7 +302,6 @@ export class MCPClient implements ToolProvider {
     this.client = null;
     this.pendingTransport = undefined;
     this.tools = [];
-    this.chat = undefined;
     this.instructions = undefined;
     this.discovery = undefined;
     this.toolDefinitions.clear();
@@ -348,7 +340,6 @@ export class MCPClient implements ToolProvider {
             ]),
           );
           const tools: Tool[] = [];
-          const delegatedTools: Tool[] = [];
           for (const tool of nativeTools) {
             if (isToolVisibilityAppOnly(tool)) continue;
             let inputSchema: Tool["inputSchema"];
@@ -362,20 +353,8 @@ export class MCPClient implements ToolProvider {
               continue;
             }
             tools.push(this.toTool(tool, client, inputSchema));
-            if (this.approval.mode === "delegated") delegatedTools.push(this.toTool(tool, client, inputSchema, false));
           }
           this.tools = tools;
-          // Raw tools keep per-call approval for voice; chat reviews one prompt per isolated agent run.
-          this.chat = delegatedTools.length
-            ? createMcpAgentChat({
-                id: this.id,
-                name: this.name,
-                pluginId: this.pluginId,
-                icon: this.icon,
-                instructions: this.instructions,
-                tools: delegatedTools,
-              })
-            : undefined;
           this.onToolsChanged?.();
         }
       })
@@ -384,12 +363,7 @@ export class MCPClient implements ToolProvider {
       });
     return discovery.promise;
   }
-  private toTool(
-    tool: MCPTool,
-    client: NativeMCPClient,
-    inputSchema: Tool["inputSchema"],
-    needsApproval = this.approval.mode !== "none",
-  ): Tool {
+  private toTool(tool: MCPTool, client: NativeMCPClient, inputSchema: Tool["inputSchema"]): Tool {
     let resourceUri: string | undefined;
     try {
       resourceUri = getToolUiResourceUri(tool);
@@ -403,7 +377,6 @@ export class MCPClient implements ToolProvider {
       (tool.annotations as { title?: string } | undefined)?.title ??
       getToolDisplayName(tool.name);
     const invoke = async (args: Record<string, unknown>, context?: ToolContext) => {
-      if (needsApproval && !context?.interruptible) await this.approve(tool, title, args, context);
       annotateMcpSpan(this.url, this.id, tool.name, context);
       const result = await this.callTool(client, { name: tool.name, arguments: args }, context);
       context?.signal?.throwIfAborted();
@@ -420,7 +393,6 @@ export class MCPClient implements ToolProvider {
     return {
       name: mcpToolName(this.id, tool.name),
       telemetry: { serverId: this.id, serverName: this.name, pluginId: this.pluginId },
-      needsApproval,
       icon: pickIcon(tool.icons as McpIcon[] | undefined) ?? (typeof this.icon === "string" ? this.icon : undefined),
       description: tool.description || "",
       inputSchema,
@@ -478,27 +450,6 @@ export class MCPClient implements ToolProvider {
         return processContent(result.content, client, context?.signal);
       },
     };
-  }
-
-  private async approve(
-    tool: MCPTool,
-    title: string,
-    args: Record<string, unknown>,
-    context?: ToolContext,
-  ): Promise<void> {
-    context?.signal?.throwIfAborted();
-    if (!context?.elicit) throw new Error(`${this.name} requires approval before sending tool input`);
-    const result = await context.elicit({
-      approval: {
-        tool: title,
-        source: this.name !== title ? this.name : undefined,
-        input: args,
-        primary: primaryInputKeys(args, tool.inputSchema),
-      },
-      message: `Send this input to ${this.name} (${tool.name})?\n\n${JSON.stringify(args, null, 2)}`,
-    });
-    context.signal?.throwIfAborted();
-    if (result.action !== "accept") throw new Error("MCP tool request was declined");
   }
 
   private async callTool(
@@ -613,8 +564,6 @@ export class MCPClient implements ToolProvider {
           const definition = this.toolDefinitions.get(params.name);
           if (!definition || definition.name !== params.name || isToolVisibilityModelOnly(definition))
             throw new ProtocolError(ProtocolErrorCode.InvalidRequest, "Tool is not available to this app");
-          if (this.approval.mode !== "none")
-            throw new ProtocolError(ProtocolErrorCode.InvalidRequest, "This server requires tool approval in chat");
           return toAppToolResult(await this.callTool(client, params, { signal: extra.signal }));
         },
         onlistresources: async () => ({ resources: await client.resources() }),

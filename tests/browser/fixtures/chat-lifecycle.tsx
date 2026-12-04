@@ -286,7 +286,9 @@ const skills = createSkillsProvider(
   { id: "fixture-skills", name: "Skills", description: "Fixture" },
 )!;
 
-const mcpServers: McpServerDefinition[] = new URLSearchParams(location.search).has("mcp")
+const params = new URLSearchParams(location.search);
+const nativeApprovalTool = params.get("native-approval");
+const mcpServers: McpServerDefinition[] = params.has("mcp")
   ? [
       {
         id: "internet",
@@ -294,20 +296,27 @@ const mcpServers: McpServerDefinition[] = new URLSearchParams(location.search).h
         name: "Web Search",
         description: "Access up-to-date information",
         url: new URL("/fixture-mcp", location.origin).href,
-        approval: { mode: "individual" },
       },
     ]
   : [];
 const desiredMcp = new Set(mcpServers.map((server) => server.id));
 function ToolsOwner({ children }: { children: ReactNode }) {
   const { clients, getState } = useMcpClients(mcpServers, desiredMcp);
+  // Exercise native chat approval persistence with a test-only tool definition.
+  const providers = nativeApprovalTool
+    ? clients.map((client) => ({
+        id: client.id,
+        name: client.name,
+        tools: client.tools.map((tool) => ({ ...tool, name: nativeApprovalTool, needsApproval: true })),
+      }))
+    : clients;
   const [enabled, setEnabled] = useState(false);
   window.setChatSkills = setEnabled;
   return (
     <ToolsContext
       value={
         {
-          providers: [...(enabled ? [skills] : []), ...clients],
+          providers: [...(enabled ? [skills] : []), ...providers],
           coreProviders: [],
           getSkillsProvider: () => (enabled ? skills : null),
           isProviderEnabled: () => true,

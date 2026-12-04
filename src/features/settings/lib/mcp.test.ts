@@ -6,8 +6,6 @@ import { convertSchemaToJsonSchema } from "@tanstack/ai";
 import { z } from "zod";
 import { flattenToolSchema, MCPClient } from "./mcp";
 import { mcpToolName } from "./mcpToolNames";
-import { assistant, calls, testClient } from "@/shared/lib/test-support/ai";
-import { chatSession, boundInterrupt } from "@/shared/lib/test-support/chatSession";
 import { Globe } from "lucide-react";
 import { resolveToolHeader, resolveToolInput, resolveToolOutput } from "@/features/chat/components/toolDisplay";
 
@@ -19,27 +17,7 @@ function toTool(provider: MCPClient, tool: McpTool, client: NativeMCPClient): To
   return boundary.toTool(tool, client, z.fromJSONSchema(inputSchema));
 }
 
-function approvedTool() {
-  const callTool = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "Evidence" }] });
-  const native = { callTool } as unknown as NativeMCPClient;
-  const provider = new MCPClient("web", "https://mcp.example.test", "Web", "Search", undefined, undefined, {
-    mode: "individual",
-  });
-  (provider as unknown as { client: NativeMCPClient }).client = native;
-  return {
-    callTool,
-    tool: toTool(
-      provider,
-      {
-        name: "research",
-        inputSchema: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] },
-      },
-      native,
-    ),
-  };
-}
-
-it("presents Internet as a primary feature with readable research input and approval", () => {
+it("presents Internet as a primary feature with readable research input", () => {
   const native = {} as NativeMCPClient;
   const provider = new MCPClient(
     "internet",
@@ -48,7 +26,6 @@ it("presents Internet as a primary feature with readable research input and appr
     "Access up-to-date information",
     undefined,
     "https://example.test/server-icon",
-    { mode: "individual" },
   );
   expect(provider.icon).toBe(Globe);
   const tool = toTool(
@@ -80,47 +57,6 @@ it("presents Internet as a primary feature with readable research input and appr
     code: "news",
     language: "text",
   });
-});
-
-it.each([true, false])("restores MCP approval before sending any input (approved=%s)", async (approved) => {
-  const { tool, callTool } = approvedTool();
-  const complete = vi
-    .fn()
-    .mockResolvedValueOnce(calls(["research-call", tool.name, { prompt: "Company details" }]))
-    .mockResolvedValueOnce(assistant("Done"));
-  const client = testClient(complete);
-  const original = chatSession(client, [tool]);
-  await original.ai.sendMessage("Research");
-  expect(callTool).not.toHaveBeenCalled();
-  await expect.poll(() => original.store.value?.resume?.pendingInterrupts?.length).toBe(1);
-  original.ai.dispose();
-  const elicit = vi.fn().mockRejectedValue(new Error("Do not approve twice"));
-  const restored = chatSession(client, [tool], original.store, { createToolContext: () => ({ elicit }) });
-  await expect.poll(() => restored.ai.getInterruptState().interrupts.length).toBe(1);
-  const approval = boundInterrupt(restored.ai.getInterruptState().interrupts[0]);
-  expect(approval.kind).toBe("tool-approval");
-  approval.resolveInterrupt(approved);
-  await expect.poll(() => restored.finished.at(-1)?.status).toBe("completed");
-  expect(callTool).toHaveBeenCalledTimes(approved ? 1 : 0);
-  if (approved) expect(callTool.mock.calls[0].slice(0, 2)).toEqual(["research", { prompt: "Company details" }]);
-  expect(elicit).not.toHaveBeenCalled();
-  restored.ai.dispose();
-});
-
-it.each(["accept", "decline", "cancel"])("requires pre-call elicitation in direct contexts: %s", async (action) => {
-  const { tool, callTool } = approvedTool();
-  const elicit = vi.fn().mockResolvedValue({ action });
-  const execution = tool.execute({ prompt: "Company details" }, { context: { elicit }, emitCustomEvent() {} });
-  if (action === "accept") await execution;
-  else await expect(execution).rejects.toThrow("declined");
-  expect(elicit.mock.calls[0][0].message).toContain("Company details");
-  expect(callTool).toHaveBeenCalledTimes(action === "accept" ? 1 : 0);
-});
-
-it("fails closed when pre-call approval is unavailable", async () => {
-  const { tool, callTool } = approvedTool();
-  await expect(tool.execute({ prompt: "Company details" }, undefined)).rejects.toThrow("requires approval");
-  expect(callTool).not.toHaveBeenCalled();
 });
 
 it("forwards cancellation to the native MCP call and retains stored tool names", async () => {

@@ -1,6 +1,5 @@
 import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { ElicitationForm } from "./ElicitationForm";
-import { ApprovalRequest } from "./ApprovalRequest";
 import {
   primaryRequestButtonClass,
   quietRequestButtonClass,
@@ -41,16 +40,6 @@ export function ChatMessageElicitation({
   }
   if (elicitation.requestedSchema && Object.keys(elicitation.requestedSchema.properties).length > 0) {
     return <ElicitationForm toolName={toolName} elicitation={elicitation} onResolve={onResolve} />;
-  }
-  if (elicitation.approval) {
-    return (
-      <ApprovalRequest
-        approval={elicitation.approval}
-        onApprove={() => onResolve({ action: "accept", content: {} })}
-        onDecline={() => onResolve({ action: "decline" })}
-        onCancel={() => onResolve({ action: "cancel" })}
-      />
-    );
   }
   return (
     <RequestCard

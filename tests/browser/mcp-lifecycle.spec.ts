@@ -21,6 +21,7 @@ const test = base.extend({
 });
 
 const toolName = mcpToolName("internet", "web_research");
+const approvalToolName = "research_with_confirmation";
 const handlers: ReturnType<typeof createMcpHandler>[] = [];
 test.afterEach(async () => {
   await Promise.all(handlers.splice(0).map((handler) => handler.close()));
@@ -28,20 +29,14 @@ test.afterEach(async () => {
 
 async function setup(
   page: Page,
-  mode: "plain" | "form" | "url" | "url-hold" | "url-form" | "hold" | "script" = "plain",
+  mode: "plain" | "form" | "url" | "url-hold" | "url-form" | "hold" | "script" | "script-error" = "plain",
   scriptText?: string,
 ) {
   const requests: { input: unknown; action?: string; content?: unknown; details?: unknown }[] = [];
   let release: (() => void) | undefined;
-  let holdDiscovery = false;
-  const discoveryWaiters = new Set<() => void>();
   const handler = createMcpHandler(() => {
     const server = new Server({ name: "Research", version: "1" }, { capabilities: { tools: {} } });
     server.setRequestHandler("tools/list", async () => {
-      if (holdDiscovery)
-        await new Promise<void>((resolve) => {
-          discoveryWaiters.add(resolve);
-        });
       return {
         tools: [
           {
@@ -108,6 +103,7 @@ async function setup(
           requestState: "consent-state",
         });
       }
+      if (mode === "script-error") return { content: [{ type: "text", text: "Source unavailable" }], isError: true };
       if (mode === "script" && scriptText !== undefined) return { content: [{ type: "text", text: scriptText }] };
       if (mode === "script")
         return {
@@ -125,7 +121,7 @@ async function setup(
   });
   handlers.push(handler);
   await page.route("**/config.json", (route) =>
-    route.fulfill({ json: { models: [], ...(mode === "script" && { artifacts: {} }) } }),
+    route.fulfill({ json: { models: [], ...((mode === "script" || mode === "script-error") && { artifacts: {} }) } }),
   );
   await page.context().route("https://example.test/consent", (route) => route.fulfill({ body: "Connected" }));
   await page.route("**/fixture-mcp", async (route) => {
@@ -142,28 +138,24 @@ async function setup(
       .fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body })
       .catch(() => {});
   });
-  await page.goto("/tests/browser/fixtures/chat-lifecycle.html?mcp");
+  await page.goto(
+    `/tests/browser/fixtures/chat-lifecycle.html?mcp${mode === "plain" ? `&native-approval=${approvalToolName}` : ""}`,
+  );
   await page.waitForFunction(() => window.chatE2E?.state().ready);
   return {
     requests,
     release: () => release?.(),
-    holdDiscovery: () => {
-      holdDiscovery = true;
-    },
-    discoveryHeld: () => !!discoveryWaiters.size,
-    releaseDiscovery: () => {
-      holdDiscovery = false;
-      for (const resolve of discoveryWaiters) resolve();
-      discoveryWaiters.clear();
-    },
   };
 }
 
-async function start(page: Page) {
+async function start(page: Page, needsApproval = false) {
   await page.evaluate(() => window.chatE2E.send("Research a topic"));
   await page.waitForFunction(() => window.chatE2E.state().calls.length === 1);
-  await page.evaluate((name) => window.chatE2E.callTool(0, name, { instructions: "Find public evidence" }), toolName);
-  await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await page.evaluate(
+    (name) => window.chatE2E.callTool(0, name, { instructions: "Find public evidence" }),
+    needsApproval ? approvalToolName : toolName,
+  );
+  if (needsApproval) await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
   return page.evaluate(() => window.chatE2E.state().chatId!);
 }
 
@@ -180,18 +172,11 @@ printf '%s' '{"instructions":"Count entries"}' | tools call "$target" | jq '.cou
 };
 
 for (const [language, code] of Object.entries(scripts)) {
-  test(`execute_script calls the approved MCP tool from ${language} and returns only its aggregate`, async ({
-    page,
-  }) => {
+  test(`execute_script calls the MCP tool from ${language} and returns only its aggregate`, async ({ page }) => {
     const server = await setup(page, "script");
     await page.evaluate(() => window.chatE2E.send("Count the entries"));
     await page.waitForFunction(() => window.chatE2E.state().calls.length === 1);
     await page.evaluate((args) => window.chatE2E.callTool(0, "execute_script", args), { language, code });
-    const allow = page.getByRole("button", { name: "Allow", exact: true });
-    await expect(allow).toBeVisible();
-    await expect(page.getByText("Count entries", { exact: true })).toBeVisible();
-    expect(server.requests).toHaveLength(0);
-    await allow.click();
     await page.waitForFunction(() => window.chatE2E.state().calls.length === 2);
     const input = await page.evaluate(() => window.chatE2E.state().calls[1].input);
     expect(input.filter((message) => message.role === "tool").map((message) => message.content)).toEqual(["5"]);
@@ -213,7 +198,6 @@ if draft["success"] is True:
 else:
     print(draft["error"])`;
     await page.evaluate((code) => window.chatE2E.callTool(0, "execute_script", { language: "python", code }), code);
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
     await page.waitForFunction(() => window.chatE2E.state().calls.length === 2);
     const input = await page.evaluate(() => window.chatE2E.state().calls[1].input);
     expect(input.findLast((message) => message.role === "tool")?.content).toBe(
@@ -224,10 +208,10 @@ else:
   });
 }
 
-test("execute_script can handle an MCP denial and read a selected skill resource", async ({ page }) => {
-  const server = await setup(page, "script");
+test("execute_script can handle an MCP error and read a selected skill resource", async ({ page }) => {
+  const server = await setup(page, "script-error");
   await page.evaluate(() => window.setChatSkills(true));
-  await page.evaluate(() => window.chatE2E.send("Use the local check if research is declined"));
+  await page.evaluate(() => window.chatE2E.send("Use the local check if research fails"));
   await page.waitForFunction(() => window.chatE2E.state().calls.length === 1);
   const code = `import json
 try:
@@ -236,13 +220,10 @@ except RuntimeError as error:
     local = await tools.call("read_skill_resource", {"skill": "fixture:reports", "path": "scripts/check.py"})
     print(str(error), json.loads(local)["content"])`;
   await page.evaluate((code) => window.chatE2E.callTool(0, "execute_script", { language: "python", code }), code);
-  await page.getByRole("button", { name: "Decline", exact: true }).click();
   await page.waitForFunction(() => window.chatE2E.state().calls.length === 2);
   const input = await page.evaluate(() => window.chatE2E.state().calls[1].input);
-  expect(input.findLast((message) => message.role === "tool")?.content).toBe(
-    "MCP tool request was declined print('verified')",
-  );
-  expect(server.requests).toHaveLength(0);
+  expect(input.findLast((message) => message.role === "tool")?.content).toBe("Source unavailable print('verified')");
+  expect(server.requests).toHaveLength(1);
   await page.evaluate(() => window.chatE2E.finish(1, "Used the local check"));
 });
 
@@ -263,7 +244,7 @@ async function startBatch(page: Page) {
         { name, args: { instructions: "Public source" } },
         { name, args: { instructions: "Private source" } },
       ]),
-    toolName,
+    approvalToolName,
   );
   await expect(page.getByRole("button", { name: "Allow", exact: true })).toHaveCount(2);
   return page.evaluate(() => window.chatE2E.state().chatId!);
@@ -303,7 +284,7 @@ test("parallel approvals remain atomic through a staged decision, reload, and mi
 
 test("a completed tool is never replayed when a later mixed question and approval batch reloads", async ({ page }) => {
   const server = await setup(page);
-  const id = await start(page);
+  const id = await start(page, true);
   await page.getByRole("button", { name: "Allow", exact: true }).click();
   await page.waitForFunction(() => window.chatE2E.state().calls.length === 2);
   expect(server.requests).toHaveLength(1);
@@ -316,7 +297,7 @@ test("a completed tool is never replayed when a later mixed question and approva
           args: { questions: [{ id: "scope", label: "Which scope?", type: "text", required: true }] },
         },
       ]),
-    toolName,
+    approvalToolName,
   );
   // The engine collects approvals before executing generic interrupt tools.
   await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeEnabled();
@@ -344,7 +325,8 @@ test("a completed tool is never replayed when a later mixed question and approva
   const completed = record!.messages
     .flatMap((message) => message.parts)
     .filter(
-      (part) => part.type === "tool-call" && part.name === toolName && part.arguments.includes("Find public evidence"),
+      (part) =>
+        part.type === "tool-call" && part.name === approvalToolName && part.arguments.includes("Find public evidence"),
     );
   expect(completed).toHaveLength(1);
   expect(JSON.stringify(completed[0])).toContain("Research evidence");
@@ -413,23 +395,16 @@ for (const corruption of ["missing", "incomplete"] as const) {
 }
 
 for (const action of ["Allow", "Decline", "Cancel"] as const) {
-  test(`MCP ${action} after chat switch and reload sends input only on approval`, async ({ page }) => {
+  test(`Native approval ${action} after chat switch and reload sends input only on approval`, async ({ page }) => {
     const server = await setup(page);
-    const id = await start(page);
+    const id = await start(page, true);
     expect(server.requests).toHaveLength(0);
     await page.evaluate(() => window.chatE2E.select(null));
     await expect(page.getByLabel("Agent requests")).toHaveCount(0);
     await page.evaluate((id) => window.chatE2E.select(id), id);
     await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
-    await page.evaluate(() => window.chatE2E.flush());
-    server.holdDiscovery();
-    await page.reload();
-    await page.waitForFunction(() => !!window.chatE2E);
-    await page.evaluate((id) => window.chatE2E.select(id), id);
-    await expect.poll(server.discoveryHeld).toBe(true);
+    await reloadChat(page, id);
     expect(server.requests).toHaveLength(0);
-    server.releaseDiscovery();
-    await page.waitForFunction(() => window.chatE2E.state().ready);
     await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.chatE2E.state().calls.length)).toBe(0);
     await page.getByRole("button", { name: action, exact: true }).click();
@@ -454,7 +429,6 @@ for (const action of ["Submit", "Decline", "Cancel"] as const) {
   test(`server form elicitation ${action} reaches the gateway with the correct action`, async ({ page }) => {
     const server = await setup(page, "form");
     await start(page);
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(page.getByLabel("Source", { exact: false })).toBeVisible();
     if (action === "Submit") await page.getByLabel("Source", { exact: false }).fill("Primary sources");
     await page.getByRole("button", { name: action, exact: true }).click();
@@ -471,7 +445,6 @@ for (const action of ["Submit", "Decline", "Cancel"] as const) {
 test("URL consent is sent without requiring a completion notification", async ({ page }) => {
   const server = await setup(page, "url");
   await start(page);
-  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await page.getByRole("link", { name: "Open page (opens in a new tab)", exact: true }).click();
   await expect.poll(() => server.requests.length).toBe(2);
   expect(server.requests[1].action).toBe("accept");
@@ -481,7 +454,6 @@ test("URL consent is sent without requiring a completion notification", async ({
 test("URL consent followed by a sibling form submits both answers without cancelling research", async ({ page }) => {
   const server = await setup(page, "url-form");
   await start(page);
-  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await page.getByRole("link", { name: "Open page (opens in a new tab)", exact: true }).click();
   await expect(page.getByLabel("Source", { exact: false })).toBeVisible();
   expect(server.requests).toHaveLength(1);
@@ -495,7 +467,7 @@ test("URL consent followed by a sibling form submits both answers without cancel
 
 test("Stop before approval persists cancellation and never contacts the gateway", async ({ page }) => {
   const server = await setup(page);
-  const id = await start(page);
+  const id = await start(page, true);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByLabel("Agent requests")).toHaveCount(0);
   await page.evaluate(() => window.chatE2E.flush());
@@ -509,7 +481,6 @@ test("Stop before approval persists cancellation and never contacts the gateway"
 test("Stop during research ignores the late result and does not replay after reload", async ({ page }) => {
   const server = await setup(page, "hold");
   const id = await start(page);
-  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect.poll(() => server.requests.length).toBe(1);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   server.release();
@@ -525,7 +496,6 @@ test("Stop during research ignores the late result and does not replay after rel
 test("reloading during server elicitation abandons the live request without sending an answer", async ({ page }) => {
   const server = await setup(page, "form");
   const id = await start(page);
-  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByLabel("Source", { exact: false })).toBeVisible();
   await page.evaluate(() => window.chatE2E.flush());
   await page.reload();
@@ -540,7 +510,6 @@ for (const action of ["Decline", "Cancel"] as const) {
   test(`URL elicitation ${action} sends that action without opening the URL`, async ({ page }) => {
     const server = await setup(page, "url");
     await start(page);
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(page.getByRole("link", { name: "Open page (opens in a new tab)", exact: true })).toBeVisible();
     const popups: Page[] = [];
     page.on("popup", (popup) => popups.push(popup));
@@ -556,7 +525,6 @@ test("Cancel while waiting for URL completion aborts the owning tool and ignores
 }, info) => {
   const server = await setup(page, "url-hold");
   await start(page);
-  await page.getByRole("button", { name: "Allow", exact: true }).click();
   await page.getByRole("link", { name: "Open page (opens in a new tab)", exact: true }).click();
   await expect.poll(() => server.requests.length).toBe(2);
   await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
@@ -578,7 +546,6 @@ for (const action of ["stop", "switch"] as const) {
   test(`${action} during server elicitation does not retry with a late answer`, async ({ page }) => {
     const server = await setup(page, "form");
     const id = await start(page);
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(page.getByLabel("Source", { exact: false })).toBeVisible();
     if (action === "stop") await page.getByRole("button", { name: "Stop", exact: true }).click();
     else await page.evaluate(() => window.chatE2E.select(null));

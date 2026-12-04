@@ -54,21 +54,7 @@ type Tool struct {
 	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
 	Icon        string            `json:"icon,omitempty" yaml:"icon,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
-	Approval    *Approval         `json:"approval,omitempty" yaml:"approval,omitempty"`
 }
-
-// Approval controls MCP input review. An omitted approval means none.
-type Approval struct {
-	Mode ApprovalMode `json:"mode" yaml:"mode"`
-}
-
-type ApprovalMode string
-
-const (
-	ApprovalIndividual ApprovalMode = "individual"
-	ApprovalDelegated  ApprovalMode = "delegated"
-	ApprovalNone       ApprovalMode = "none"
-)
 
 type ModelTools struct {
 	Enabled  []string `json:"enabled,omitempty" yaml:"enabled,omitempty"`

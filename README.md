@@ -79,8 +79,6 @@ In a chat or voice run, Python and JavaScript can inspect `await tools.list()` a
 `tools list` and `tools call NAME 'JSON'`. For example, a script can page through a tracker,
 count open issues by owner, and print only the totals. MCP calls return structured data when
 available, decode text that contains a complete JSON object, and preserve other text.
-Servers configured for individual approval prompt for each call. Chat uses the reviewed agent
-prompt for servers configured for delegated approval.
 
 | Capability                                 | Python interpreter                                | JavaScript interpreter                               | HTML preview                                      |
 | ------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------- |
@@ -502,44 +500,25 @@ and `INTERNET_*` settings with an entry in `tools.yaml`:
   name: Web Search
   description: Access up-to-date information
   url: /api/v1/mcp/research
-  approval:
-    mode: delegated
 # Optionally expose the gateway's separate search/fetch server:
 # - id: web
 #   name: Web
-#   approval:
-#     mode: individual
 ```
 
-`approval.mode` controls what the user approves for each MCP entry, in `tools.yaml`,
-`tools` in `public/config.json`, or each server in a plugin's `mcp.json`:
+MCP servers can ask users for input through standard form and URL elicitation.
+The former `approval` and `needsApproval` settings are ignored in `tools.yaml`,
+`public/config.json` and plugin `mcp.json`. Update servers that relied on those
+settings to request approval through MCP elicitation. Chats saved with a pending
+MCP approval keep their transcript and start a fresh run on the next message.
 
-- `none` (the default when `approval` is omitted) calls tools without approval.
-- `individual` pauses each tool call before its arguments are sent. Declining sends no request.
-- `delegated` asks once per task. Chat reaches the server only through an isolated
-  agent; the user reviews its self-contained prompt. The agent receives
-  only the approved prompt and the server's results, and its tool calls need no further
-  approval. More private context requires a new approved prompt. Stop ends the
-  invocation. Prompt approvals use normal chat persistence and remain valid across
-  reloads for the same invocation. Voice mode, which calls tools directly, keeps per-call approval.
-
-Calls originating in an MCP app are blocked for servers requiring approval.
-Server-requested elicitation remains separate; isolated agents do not inherit the
-parent chat's live elicitation callbacks. Use an object such as
-`"approval": { "mode": "delegated" }` in JSON. The former `needsApproval` flag and
-string-valued `approval` settings are no longer supported.
-
-The `internet` provider retains the primary Web Search feature: globe icon, readable
-research instructions and results, and an approval request that shows exactly what
-will be sent. Existing saved `internet` selections continue to work.
+The `internet` provider keeps its globe icon, readable research instructions and
+results, and saved provider selections.
 
 Every MCP tool call requests progress. Running rows show server messages and a
 percentage when a total is supplied; servers without notifications retain the
 normal activity indicator. Tool calls allow up to 15 minutes and can be stopped.
-The gateway supplies retrieval tools, summarization and content guards. Chat owns
-the reviewed prompt and isolated agent lifecycle.
-See [MCP progress](https://modelcontextprotocol.io/specification/2025-03-26/basic/utilities/progress)
-and [TanStack tool approval](https://tanstack.com/ai/latest/docs/tools/tool-approval).
+The gateway supplies retrieval tools, summarization and content guards.
+See [MCP progress](https://modelcontextprotocol.io/specification/2025-03-26/basic/utilities/progress).
 
 Model entries can list retired IDs in `replaces` to redirect saved agents and
 chats to a current model. See [model replacements](docs/model-catalog.md#model-replacements).

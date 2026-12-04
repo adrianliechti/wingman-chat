@@ -1,7 +1,6 @@
 import { cn } from "@/shared/lib/cn";
 import { inputLabel, inputValue } from "@/shared/lib/toolInput";
 import type { ToolApproval } from "@/shared/types/elicitation";
-import { PromptApprovalDetails } from "./PromptApprovalDetails";
 import {
   primaryRequestButtonClass,
   quietRequestButtonClass,
@@ -11,8 +10,7 @@ import {
 } from "./RequestCard";
 
 /**
- * Shared by native chat approvals and direct MCP/voice confirmations. Only the
- * request itself (a URL, a query, instructions) is shown; the tool row keeps
+ * For native chat approvals. Only the request itself (a URL, a query, instructions) is shown; the tool row keeps
  * the full input one click away.
  */
 export function ApprovalRequest({
@@ -61,21 +59,15 @@ export function ApprovalRequest({
         </>
       }
     >
-      {approval.kind === "prompt" ? (
-        <PromptApprovalDetails {...approval} />
-      ) : (
-        shown.length > 0 && (
-          <div tabIndex={0} className={cn(requestValueClass, "space-y-1.5")}>
-            {shown.map((key) => (
-              <div key={key} className="min-w-0">
-                {shown.length > 1 && (
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">{inputLabel(key)}</p>
-                )}
-                <InputValue value={input[key]} />
-              </div>
-            ))}
-          </div>
-        )
+      {shown.length > 0 && (
+        <div tabIndex={0} className={cn(requestValueClass, "space-y-1.5")}>
+          {shown.map((key) => (
+            <div key={key} className="min-w-0">
+              {shown.length > 1 && <p className="text-xs text-neutral-500 dark:text-neutral-400">{inputLabel(key)}</p>}
+              <InputValue value={input[key]} />
+            </div>
+          ))}
+        </div>
       )}
     </RequestCard>
   );
