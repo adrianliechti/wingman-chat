@@ -75,6 +75,8 @@ const XlsxEditor = lazyRouteComponent(() => import("@/shared/ui/editors/XlsxEdit
 const ArtifactRevisionDiff = lazyRouteComponent(() => import("./ArtifactRevisionDiff"), "ArtifactRevisionDiff");
 
 const WIDE_DRAWER_PX = 680;
+const VIEW_MODE_BUTTON_CLASS =
+  "flex size-6 items-center justify-center rounded-full text-neutral-500 transition-colors hover:text-neutral-800 aria-pressed:bg-white aria-pressed:text-neutral-900 aria-pressed:shadow-sm aria-pressed:ring-1 aria-pressed:ring-black/5 md:size-5 dark:text-neutral-400 dark:hover:text-neutral-200 dark:aria-pressed:bg-neutral-950 dark:aria-pressed:text-neutral-50 dark:aria-pressed:ring-white/10";
 /** Remembers whether a wide drawer shows the file column beside the editor. */
 const ARTIFACTS_BROWSER_KEY = "app_artifacts_browser";
 
@@ -160,8 +162,6 @@ export function ArtifactsDrawer() {
     observer.observe(root);
     return () => observer.disconnect();
   }, []);
-  const viewSliderRef = useRef<HTMLDivElement>(null);
-  const [viewSliderStyle, setViewSliderStyle] = useState({ left: 0, width: 0 });
   const dragCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -719,23 +719,6 @@ export function ArtifactsDrawer() {
     }
   };
 
-  // Update slider position whenever viewMode changes or the switcher mounts (activeFile change)
-  useEffect(() => {
-    const measure = () => {
-      const container = viewSliderRef.current;
-      if (!container) return;
-      const active = container.querySelector<HTMLElement>(`[data-view="${viewMode}"]`);
-      if (!active) return;
-      const cr = container.getBoundingClientRect();
-      const br = active.getBoundingClientRect();
-      setViewSliderStyle({ left: br.left - cr.left, width: br.width });
-    };
-    // Run immediately, then also after a paint in case the container just mounted
-    measure();
-    const id = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(id);
-  }, [viewMode, activeFile]);
-
   // Check if current file supports preview mode.
   // Office binaries are deliberately excluded — their "code" view is the
   // derived markdown, which isn't useful to inspect or edit.
@@ -984,48 +967,22 @@ export function ArtifactsDrawer() {
                     )}
                     {/* Preview / code toggle, grouped with the other file actions */}
                     {supportsPreview() && (
-                      <div
-                        ref={viewSliderRef}
-                        className="relative flex items-center gap-0.5 bg-neutral-200/50 dark:bg-neutral-800/50 backdrop-blur-sm rounded-full p-0.5 ring-1 ring-black/5 dark:ring-white/5 shrink-0 mr-1"
-                      >
-                        {/* responsive segmented control */}
-                        {/* Animated slider background */}
-                        {viewSliderStyle.width > 0 && (
-                          <div
-                            className="absolute bg-white dark:bg-neutral-950 rounded-full shadow-sm ring-1 ring-black/5 dark:ring-white/10 transition-[left,width] duration-300 ease-out"
-                            style={{
-                              left: `${viewSliderStyle.left}px`,
-                              width: `${viewSliderStyle.width}px`,
-                              height: "calc(100% - 4px)",
-                              top: "2px",
-                            }}
-                          />
-                        )}
+                      <div className="flex items-center gap-0.5 bg-neutral-200/50 dark:bg-neutral-800/50 backdrop-blur-sm rounded-full p-0.5 ring-1 ring-black/5 dark:ring-white/5 shrink-0 mr-1">
                         <button
                           type="button"
-                          data-view="preview"
+                          aria-pressed={viewMode === "preview"}
                           onClick={() => setViewMode("preview")}
                           title="Preview"
-                          className={cn(
-                            "relative z-10 flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-full transition-colors duration-200 text-xs",
-                            viewMode === "preview"
-                              ? "text-neutral-900 dark:text-neutral-50"
-                              : "text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200",
-                          )}
+                          className={VIEW_MODE_BUTTON_CLASS}
                         >
                           <Eye size={11} strokeWidth={2.25} className="w-3.5 h-3.5 md:w-2.75 md:h-2.75" />
                         </button>
                         <button
                           type="button"
-                          data-view="code"
+                          aria-pressed={viewMode === "code"}
                           onClick={() => setViewMode("code")}
                           title="Code"
-                          className={cn(
-                            "relative z-10 flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-full transition-colors duration-200 text-xs",
-                            viewMode === "code"
-                              ? "text-neutral-900 dark:text-neutral-50"
-                              : "text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200",
-                          )}
+                          className={VIEW_MODE_BUTTON_CLASS}
                         >
                           <Code size={11} strokeWidth={2.25} className="w-3.5 h-3.5 md:w-2.75 md:h-2.75" />
                         </button>

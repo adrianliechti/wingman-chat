@@ -116,14 +116,30 @@ for (const readOnly of [false, true]) {
   });
 }
 
-test("switching views keeps the draft", async ({ page }) => {
+test("switching views highlights the active mode and keeps the draft", async ({ page }) => {
   await openFile(page, "/notes.md", NOTES);
+  const preview = page.getByRole("button", { name: "Preview", exact: true });
+  const code = page.getByRole("button", { name: "Code", exact: true });
+  const transparent = "rgba(0, 0, 0, 0)";
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).not.toHaveCSS("background-color", transparent);
+  await expect(code).toHaveCSS("background-color", transparent);
+
   await page.locator(".prose h1").click();
   const block = page.getByRole("textbox", { name: "Block source" });
   await block.evaluate(caretAtEnd);
   await block.pressSequentially("s");
-  await page.getByRole("button", { name: "Code", exact: true }).click();
+  await code.click();
   await expect(page.getByRole("textbox", { name: "Markdown source" })).toHaveValue(NOTES.replace("Title", "Titles"));
+  await expect(code).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
+  await expect(code).not.toHaveCSS("background-color", transparent);
+  await expect(preview).toHaveCSS("background-color", transparent);
+
+  await preview.click();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  await expect(code).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".prose h1")).toHaveText("Titles");
   await expect(saveButton(page)).toBeVisible();
 });
 
