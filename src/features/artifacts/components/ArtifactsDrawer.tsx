@@ -114,12 +114,11 @@ async function ingestUploads(
 
 export function ArtifactsDrawer() {
   const config = getConfig();
-  const { fs, activeFile, openFile, requestEdit, setShowArtifactsDrawer } = useArtifacts();
+  const { fs, activeFile, openFile, clearActiveFile, requestEdit, setShowArtifactsDrawer } = useArtifacts();
   // Phones get two pages: the file list, and the open file with a back control.
   // Opened from a chip the drawer lands on the file; from the plus sheet (which
   // clears the selection first) on the list.
   const isMobile = !useBreakpoint("md");
-  const [mobileList, setMobileList] = useState(() => !activeFile);
   const { ensureChat } = useChatActions();
 
   const [isDragOver, setIsDragOver] = useState(false);
@@ -794,7 +793,7 @@ export function ArtifactsDrawer() {
         }}
       />
 
-      {isMobile && mobileList ? (
+      {isMobile && !activeFile ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="relative flex h-13 shrink-0 items-center px-2">
             <button
@@ -859,10 +858,7 @@ export function ArtifactsDrawer() {
                 fs={fs}
                 files={files}
                 activePath={null}
-                onOpen={(path) => {
-                  openFile(path);
-                  setMobileList(false);
-                }}
+                onOpen={openFile}
                 onDownload={downloadFile}
               />
             ) : (
@@ -885,7 +881,7 @@ export function ArtifactsDrawer() {
                 {activeFile && fs && isMobile && (
                   <button
                     type="button"
-                    onClick={() => setMobileList(true)}
+                    onClick={clearActiveFile}
                     aria-label="Back to files"
                     className="press -ml-1 flex h-10 min-w-0 items-center gap-1 rounded-full pr-2 text-neutral-900 dark:text-neutral-50"
                   >

@@ -64,6 +64,10 @@ runtime references load on demand. Ask for a deliverable and Wingman saves it in
 A per-conversation file system where generated and uploaded files live, with native in-app rendering
 and download. Browse, preview, and iterate on artifacts side-by-side with the chat.
 
+When artifacts are enabled, the assistant uses `artifacts_open` to show a requested file after
+saving it if the panel can preview it, unless you ask to leave the panel closed. Intermediate files
+and files without a preview open on request.
+
 ### Data analysis & workflows
 
 Python includes DuckDB, pandas and PyArrow for local analysis and file generation. JavaScript exposes

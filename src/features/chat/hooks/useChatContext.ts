@@ -139,13 +139,14 @@ export function useChatContext(
         // Delegated runs always use chat, even when invoked from realtime voice.
         const chatProviders = filteredProviders.map((provider) => provider.chat ?? provider);
         const middleware = chatMiddleware(filteredProviders);
-        const subagentTools =
+        const subagentTools = (
           mode === "voice"
             ? mountMemoryFiles(
                 [...chatProviders.flatMap((provider) => provider.tools), ...(imageTool ? [imageTool] : [])],
                 memory(),
               )
-            : tools;
+            : tools
+        ).filter((tool) => tool.name !== "artifacts_open");
 
         if ((baseTools.length === 0 && middleware.length === 0) || !subagentModel) {
           return tools;

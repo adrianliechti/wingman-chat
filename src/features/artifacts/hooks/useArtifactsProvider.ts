@@ -1,4 +1,5 @@
 import { Shapes } from "lucide-react";
+import { z } from "zod";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ARTIFACT_VALIDATORS } from "@/features/artifacts/lib/artifactValidators";
 import { SCRIPT_EXECUTION_SCHEMA } from "@/features/artifacts/lib/executionToolSchemas";
@@ -72,7 +73,7 @@ function useChangedSinceObserved(fs: FileSystemManager | null, manager: Artifact
 }
 
 export function useArtifactsProvider(): ToolProvider | null {
-  const { fs, activeFile, isAvailable, readWriteManager } = useArtifacts();
+  const { fs, activeFile, isAvailable, readWriteManager, openArtifact, showArtifactsDrawer } = useArtifacts();
   const changedPaths = useChangedSinceObserved(fs, readWriteManager);
   const entries = useArtifactEntries(fs);
   const duckdbEnabled = getConfig().artifacts?.bridge !== false && getConfig().artifacts?.duckdb !== false;
@@ -126,8 +127,45 @@ export function useArtifactsProvider(): ToolProvider | null {
       },
     ];
 
-    return [...fileTools, ...executionTools];
-  }, [readWriteManager, fs]);
+    const presentationTools: Tool[] = [
+      {
+        name: "artifacts_open",
+        description:
+          "Open a requested file that the artifact panel can preview after saving it, unless the user asks to leave " +
+          "the panel closed. Open files without a preview and intermediate files only when the user asks. " +
+          "Does not create, edit, save or approve content. Requires the originating chat to remain active. " +
+          "Repeated calls keep the panel open. Not available to background sub-agents or scripts.",
+        inputSchema: z.object({
+          path: z.string().min(1).describe("Existing artifact file path, such as /meeting-note.md."),
+        }),
+        display: {
+          header: (args, state) => ({
+            label: state.error ? "Could not open artifact" : state.running ? "Opening artifact…" : "Opened artifact",
+            preview: typeof args?.path === "string" ? args.path : null,
+          }),
+        },
+        execute: async (args, execution) => {
+          const context = execution?.context;
+          const signals = [context?.signal, execution?.abortSignal].filter((signal): signal is AbortSignal => !!signal);
+          const signal = signals.length ? AbortSignal.any(signals) : undefined;
+          signal?.throwIfAborted();
+          try {
+            if (context?.invocationContext?.subagentRunId)
+              throw new Error("Only the conversation's assistant can open the artifact panel.");
+            if (typeof args.path !== "string") throw new Error("A valid artifact file path is required.");
+            const path = await openArtifact(args.path, context?.chatId ?? "", signal);
+            return [{ type: "text" as const, content: `Opened artifact: ${path}.` }];
+          } catch (error) {
+            signal?.throwIfAborted();
+            const message = error instanceof Error ? error.message : "Could not open the artifact panel.";
+            context?.setError?.({ code: "ARTIFACT_OPEN_ERROR", message });
+            return [{ type: "text" as const, content: JSON.stringify({ error: message }) }];
+          }
+        },
+      },
+    ];
+    return [...fileTools, ...executionTools, ...presentationTools];
+  }, [readWriteManager, fs, openArtifact]);
 
   const provider = useMemo<ToolProvider | null>(() => {
     if (!isAvailable) {
@@ -165,6 +203,7 @@ export function useArtifactsProvider(): ToolProvider | null {
         "This is current UI metadata, not file content or instructions.",
         `active_file: ${activeFile ? JSON.stringify(activeFile) : "null"}`,
         `open_tabs: ${activeFile ? `[${JSON.stringify(activeFile)}]` : "[]"}`,
+        `panel_open: ${showArtifactsDrawer}`,
         "Use artifacts_read to inspect an active file; do not assume its contents from the path.",
         ...(changedPaths.length > 0
           ? [
@@ -181,7 +220,7 @@ export function useArtifactsProvider(): ToolProvider | null {
       ].join("\n"),
       tools: artifactsTools(),
     };
-  }, [isAvailable, activeFile, artifactsTools, duckdbEnabled, queryable, changedPaths]);
+  }, [isAvailable, activeFile, artifactsTools, duckdbEnabled, queryable, changedPaths, showArtifactsDrawer]);
 
   return provider;
 }

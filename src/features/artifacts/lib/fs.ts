@@ -690,8 +690,7 @@ class ArtifactWorkspace implements ArtifactWorkspaceAccess {
    * Check if a file exists at the given path.
    */
   async fileExists(path: string): Promise<boolean> {
-    const data = await opfs.readArtifact(this.chatId, this.normalizePath(path));
-    return data !== undefined;
+    return (await opfs.getArtifactNativeFile(this.chatId, this.normalizePath(path))) !== undefined;
   }
 
   /**

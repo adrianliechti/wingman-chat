@@ -19,6 +19,10 @@ export interface ArtifactsContextType {
   showArtifactsDrawer: boolean;
   /** Async callers pass their workspace so a late completion cannot select a file in another chat. */
   openFile: (path: string, origin?: FileSystemManager) => void;
+  /** Registers the mounted panel host for agent requests and returns its cleanup. */
+  registerArtifactPanel: () => () => void;
+  /** Explicit agent UI action; validates the file and the originating chat before opening the drawer. */
+  openArtifact: (path: string, chatId: string, signal?: AbortSignal) => Promise<string>;
   /** Deselects the open file, e.g. so the phone drawer opens on its file list. */
   clearActiveFile: () => void;
   setShowArtifactsDrawer: (show: boolean) => void;

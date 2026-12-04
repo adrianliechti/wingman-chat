@@ -1,5 +1,5 @@
 import { testClient } from "../../../src/shared/lib/test-support/ai";
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../src/index.css";
 import { AgentContext, type AgentContextType } from "../../../src/features/agent/context/AgentContext";
@@ -43,6 +43,8 @@ function Fixture() {
   const artifacts = useArtifacts();
   const chat = useChat();
   const provider = useArtifactsProvider();
+  const { registerArtifactPanel } = artifacts;
+  useLayoutEffect(registerArtifactPanel, [registerArtifactPanel]);
   window.artifactsE2E = {
     state: () => ({
       ready: chat.chatsLoaded && !!chat.model,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Model, ToolProvider } from "@/shared/types/chat";
+import type { Model, Tool, ToolProvider } from "@/shared/types/chat";
 import { createSkillsProvider } from "@/features/skills/lib/skillsProvider";
 import { useChatContext, type ChatContext } from "./useChatContext";
 import inlineUiInstructions from "../prompts/inline-ui.txt?raw";
@@ -10,6 +10,7 @@ import { createMcpAgentChat } from "@/features/tools/lib/mcpAgent";
 const state = vi.hoisted(() => ({
   client: { listModels: vi.fn(async () => []) },
   activeFile: "/first.md",
+  artifactTools: [] as Tool[],
   providers: [] as ToolProvider[],
   coreProviders: [] as ToolProvider[],
   renderer: undefined as { model: string } | undefined,
@@ -36,7 +37,7 @@ vi.mock("@/features/artifacts/hooks/useArtifactsProvider", () => ({
     id: "artifacts",
     name: "Artifacts",
     instructions: "Static artifact instructions",
-    tools: [],
+    tools: state.artifactTools,
     runtimeContext: `active_file: ${state.activeFile}`,
   }),
 }));
@@ -58,6 +59,7 @@ function context(
 describe("chat prompt context", () => {
   beforeEach(() => {
     state.activeFile = "/first.md";
+    state.artifactTools = [];
     state.providers = [];
     state.coreProviders = [];
     state.renderer = undefined;
@@ -108,6 +110,25 @@ describe("chat prompt context", () => {
     const delegate = available.find((tool) => tool.name === "agent")!;
     expect(delegate.subagent?.tools).toContain(research);
     expect(delegate.subagent?.tools).not.toContain(search);
+  });
+
+  it.each(["chat", "voice"] as const)("limits artifact opening to the parent in %s", (mode) => {
+    const artifactTool = (name: string): Tool => ({
+      name,
+      description: name,
+      inputSchema: z.object({}),
+      execute: async () => [],
+    });
+    const read = artifactTool("artifacts_read");
+    const open = artifactTool("artifacts_open");
+    state.artifactTools = [read, open];
+    const model = { id: "test", name: "Test" };
+    const tools = context(model, mode, [model]).tools();
+    expect(tools).toContain(open);
+    const delegate = tools.find((tool) => tool.name === "agent")!;
+    const delegatedNames = delegate.subagent?.tools.map((tool) => tool.name);
+    expect(delegatedNames).toContain(read.name);
+    expect(delegatedNames).not.toContain(open.name);
   });
 
   it("uses a retired agent model's replacement tool policy in voice mode", () => {
