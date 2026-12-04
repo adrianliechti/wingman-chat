@@ -50,6 +50,14 @@ export function encodeBase64(bytes: Uint8Array): string {
   return btoa(parts.join(""));
 }
 
+/** Web Crypto and Blob accept ArrayBuffer-backed views but not SharedArrayBuffer views. */
+export function arrayBufferBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  return new Uint8Array(bytes);
+}
+
 export function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
   // Native path (Safari 18.2+, Edge/Chrome 140+) — skips the intermediate
   // binary string entirely.

@@ -18,8 +18,14 @@ import { SyncProgressTracker, type SyncProgress } from "./syncProgress";
 
 import { isChatBackupPaused, requireChatBackupReady, BackupPausedError } from "./chatBackupActivity";
 import { BackupBusyError } from "./backupBusy";
+import { BackupMemoryError, withBackupBuffer } from "./backupMemory";
 import { CHAT_APPEND_BATCH_SIZE, createChatAppendBatch } from "./chatAppendBatch";
-import { isBackupSessionCurrent, withBackupStorage, WORKSPACE_OWNER_KEY } from "./backupLifecycle";
+import {
+  isBackupSessionCurrent,
+  MAX_BACKUP_OBJECT_BYTES,
+  withBackupStorage,
+  WORKSPACE_OWNER_KEY,
+} from "./backupLifecycle";
 import { withPersistenceLock } from "./persistence";
 import {
   chatHistoryPath as historyPath,
@@ -690,7 +696,7 @@ export class ChatSync {
   private busyRetry: ReturnType<typeof setTimeout> | null = null;
 
   /** Retry sooner than the auto-sync tick once the backend has capacity. */
-  private retryWhenNotBusy(delayMs: number): void {
+  private scheduleUploadRetry(delayMs: number): void {
     if (this.busyRetry) return;
     this.busyRetry = setTimeout(() => {
       this.busyRetry = null;
@@ -857,10 +863,14 @@ export class ChatSync {
       }
       const blob = await getChatBlob(chatId, blobId);
       if (!blob) throw new Error(`Attachment ${blobId} is missing locally and has not been backed up.`);
-      const plain = new Uint8Array(await blob.arrayBuffer());
-      const cipher = await encryptBlob(this.dek, plain, this.accountId, blobId);
-      requireChatBackupReady(chatId);
-      await api.putBlob(blobId, cipher);
+      if (blob.size > MAX_BACKUP_OBJECT_BYTES) throw new Error("A chat attachment exceeds the 256 MiB backup limit.");
+      await withBackupBuffer(async () => {
+        requireChatBackupReady(chatId);
+        const plain = new Uint8Array(await blob.arrayBuffer());
+        const cipher = await encryptBlob(this.dek, plain, this.accountId, blobId);
+        requireChatBackupReady(chatId);
+        await api.putBlob(blobId, cipher);
+      });
       this.backedUpBlobs.add(blobId);
     }
   }
@@ -913,8 +923,8 @@ export class ChatSync {
       await this.postEntries(chatId, entries, false, append);
     } catch (err) {
       if (err instanceof BackupPausedError) return false;
-      if (err instanceof BackupBusyError) {
-        this.retryWhenNotBusy(err.retryAfterMs);
+      if (err instanceof BackupBusyError || err instanceof BackupMemoryError) {
+        this.scheduleUploadRetry(err.retryAfterMs);
         return false;
       }
       this.setActivity({ lastError: errorMessage(err) });

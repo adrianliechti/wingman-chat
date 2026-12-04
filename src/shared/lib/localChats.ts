@@ -104,6 +104,13 @@ export async function readLocalMirror(hydrateBlobs = true): Promise<Chat[]> {
   return out;
 }
 
+export async function hasLocalChat(): Promise<boolean> {
+  for (const id of await listDirectories("chats")) {
+    if (await readLocalChat(id, false)) return true;
+  }
+  return false;
+}
+
 /** Share the snapshot commit with native local storage and its durable outbox. */
 export function writeLocalChatSnapshot(stored: StoredChat, pending: boolean): Promise<void> {
   return withChatTarget(stored.id, async () => {

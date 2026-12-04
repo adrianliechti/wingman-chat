@@ -23,7 +23,7 @@ import { BackupSetup, type BackupSetupStep } from "./BackupSetup";
 import { BackupRecoveryMethods } from "./BackupRecoveryMethods";
 import { BackupStatusIcon } from "./SyncIndicator";
 import { PinForm } from "./PinForm";
-import { readLocalMirror } from "@/shared/lib/localChats";
+import { hasLocalChat } from "@/shared/lib/localChats";
 import { DropdownMenu, DropdownMenuItem, MenuButton } from "@/shared/ui/DropdownMenu";
 
 import { getBackupSize } from "@/shared/lib/storeClient";
@@ -63,6 +63,7 @@ export function SyncSection({
     progress,
     lastSyncAt,
     lastError,
+    localOnly,
     pinProtected,
     passkeyProtected,
     remembered,
@@ -90,10 +91,11 @@ export function SyncSection({
   const [dangerOpen, setDangerOpen] = useState(false);
   const [hasLocalChats, setHasLocalChats] = useState(true);
   useEffect(() => {
+    if (status !== "locked") return;
     let cancelled = false;
-    void readLocalMirror(false)
-      .then((chats) => {
-        if (!cancelled) setHasLocalChats(chats.length > 0);
+    void hasLocalChat()
+      .then((hasChats) => {
+        if (!cancelled) setHasLocalChats(hasChats);
       })
       .catch(() => {
         /* Keep the unlock wording if local storage cannot be read. */
@@ -472,6 +474,16 @@ export function SyncSection({
               </summary>
               <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-neutral-100 p-3 text-[11px] dark:bg-neutral-800">
                 {lastError}
+              </pre>
+            </details>
+          )}
+          {active && localOnly.length > 0 && (
+            <details className="min-w-0 text-xs text-neutral-500 dark:text-neutral-400">
+              <summary className="w-fit cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500">
+                {localOnly.length === 1 ? "1 file" : `${localOnly.length} files`} kept on this device only
+              </summary>
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-neutral-100 p-3 text-[11px] dark:bg-neutral-800">
+                {localOnly.join("\n")}
               </pre>
             </details>
           )}

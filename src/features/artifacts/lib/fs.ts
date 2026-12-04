@@ -13,6 +13,7 @@ import {
   type RevisionOrigin,
 } from "@/shared/types/artifact";
 import { collectReferencedLibraries, exportArtifactHtmlForFolder } from "./exportArtifactHtml";
+import type { ProcessedFile } from "./artifacts";
 import { withArtifactWorkspaceLock } from "./workspaceCoordinator";
 import {
   publishArtifactEvent,
@@ -38,6 +39,11 @@ export interface OverlayDelta {
   upserts: Record<string, OverlayFile>;
   deletes: string[];
 }
+
+type PendingOverlayDelta = {
+  upserts: Record<string, Omit<ProcessedFile, "path">>;
+  deletes: string[];
+};
 
 interface OverlayCommitSummary {
   created: number;
@@ -243,10 +249,7 @@ class ArtifactWorkspace implements ArtifactWorkspaceAccess {
   }
 
   /** Collision-safe, all-or-nothing attachment promotion into the workspace. */
-  async ingestFiles(
-    files: Array<{ path: string; content: string; contentType?: string }>,
-    options: MutationOptions = {},
-  ): Promise<ArtifactIngestResult> {
+  async ingestFiles(files: ProcessedFile[], options: MutationOptions = {}): Promise<ArtifactIngestResult> {
     const taken = new Set(await opfs.listArtifacts(this.chatId));
     const staged = files.map((file) => {
       const requested = this.normalizePath(file.path);
@@ -530,10 +533,10 @@ class ArtifactWorkspace implements ArtifactWorkspaceAccess {
   /**
    * Apply explicit overlay delta (upserts + deletes) to OPFS.
    */
-  async applyOverlayDelta(delta: OverlayDelta, options: MutationOptions = {}): Promise<OverlayCommitSummary> {
+  async applyOverlayDelta(delta: PendingOverlayDelta, options: MutationOptions = {}): Promise<OverlayCommitSummary> {
     // Normalize the complete plan before touching storage. A malformed late
     // path must not leave earlier upserts committed.
-    const normalizedDelta: OverlayDelta = {
+    const normalizedDelta: PendingOverlayDelta = {
       upserts: Object.fromEntries(
         Object.entries(delta.upserts).map(([path, file]) => [this.normalizePath(path), file]),
       ),
@@ -578,7 +581,10 @@ class ArtifactWorkspace implements ArtifactWorkspaceAccess {
     }
   }
 
-  private async applyOverlayDeltaUnsafe(delta: OverlayDelta, options: MutationOptions): Promise<OverlayCommitSummary> {
+  private async applyOverlayDeltaUnsafe(
+    delta: PendingOverlayDelta,
+    options: MutationOptions,
+  ): Promise<OverlayCommitSummary> {
     const createdPaths: string[] = [];
     const updatedPaths: string[] = [];
     const deletedPaths: string[] = [];
@@ -587,16 +593,14 @@ class ArtifactWorkspace implements ArtifactWorkspaceAccess {
     for (const [rawPath, file] of Object.entries(delta.upserts)) {
       const path = this.normalizePath(rawPath);
       const existing = await opfs.readArtifact(this.chatId, path);
+      const content = typeof file.content === "function" ? await file.content() : file.content;
 
       if (!existing) {
-        const mutation = await this.createFile(path, file.content, file.contentType, options);
+        const mutation = await this.createFile(path, content, file.contentType, options);
         createdPaths.push(path);
         if (mutation) mutations.push(mutation);
-      } else if (
-        existing.content !== file.content ||
-        existing.contentType !== (file.contentType ?? existing.contentType)
-      ) {
-        const mutation = await this.createFile(path, file.content, file.contentType ?? existing.contentType, options);
+      } else if (existing.content !== content || existing.contentType !== (file.contentType ?? existing.contentType)) {
+        const mutation = await this.createFile(path, content, file.contentType ?? existing.contentType, options);
         updatedPaths.push(path);
         if (mutation) mutations.push(mutation);
       }
@@ -808,7 +812,7 @@ export class FileSystemManager implements FileSystem {
     return this.coordinate((access) => access.restoreRevision(path, revision));
   }
 
-  ingestFiles(files: Array<{ path: string; content: string; contentType?: string }>, options?: MutationOptions) {
+  ingestFiles(files: ProcessedFile[], options?: MutationOptions) {
     return this.coordinate((access) => access.ingestFiles(files, options));
   }
 

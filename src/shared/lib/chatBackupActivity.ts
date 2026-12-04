@@ -1,11 +1,12 @@
 import { flushPersistence } from "./persistence";
 
 // Nesting covers a send, its connection, and any queued/tool continuations.
-const active = new Map<string, Set<() => void>>();
+const attachments = Symbol("attachments");
+const active = new Map<string | symbol, Set<() => void>>();
 const listeners = new Set<() => void>();
 
 export function isChatBackupPaused(id: string): boolean {
-  return active.has(id);
+  return active.has(id) || active.has(attachments);
 }
 
 export function areFileBackupsPaused(): boolean {
@@ -18,6 +19,15 @@ export function onChatBackupReady(listener: () => void): () => void {
 }
 
 export function beginChatBackupPause(id: string): () => void {
+  return beginBackupPause(id);
+}
+
+/** Give foreground attachment decoding and local writes priority over backup. */
+export function beginAttachmentBackupPause(): () => void {
+  return beginBackupPause(attachments);
+}
+
+function beginBackupPause(id: string | symbol): () => void {
   const holds = active.get(id) ?? new Set<() => void>();
   const release = () => {
     const current = active.get(id);
@@ -59,9 +69,9 @@ export async function finishChatBackupPause(release: () => void): Promise<void> 
 export class BackupPausedError extends Error {}
 
 export function requireChatBackupReady(id: string): void {
-  if (isChatBackupPaused(id)) throw new BackupPausedError("Chat backup waits for the request to finish.");
+  if (isChatBackupPaused(id)) throw new BackupPausedError("Chat backup waits for foreground work to finish.");
 }
 
 export function requireFileBackupReady(): void {
-  if (areFileBackupsPaused()) throw new BackupPausedError("File backup waits for the request to finish.");
+  if (areFileBackupsPaused()) throw new BackupPausedError("File backup waits for foreground work to finish.");
 }

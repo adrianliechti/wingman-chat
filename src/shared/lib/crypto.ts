@@ -18,7 +18,7 @@
  *     Wrong AAD ⇒ decrypt fails, so frames cannot be reordered or moved.
  */
 
-import { encodeBase64 as toBase64 } from "./utils";
+import { arrayBufferBytes, encodeBase64 as toBase64 } from "./utils";
 
 export { toBase64 };
 
@@ -215,7 +215,7 @@ async function seal(root: RootKey, plaintext: Uint8Array, aad: string): Promise<
     await crypto.subtle.encrypt(
       { name: "AES-GCM", iv: nonce, additionalData: encodeUtf8(aad) },
       await importDekForAesGcm(root),
-      bufFrom(plaintext),
+      arrayBufferBytes(plaintext),
     ),
   );
   const out = new Uint8Array(new ArrayBuffer(nonce.length + ct.length)) as Bytes;
@@ -227,9 +227,9 @@ async function seal(root: RootKey, plaintext: Uint8Array, aad: string): Promise<
 async function open(root: RootKey, sealed: Uint8Array, aad: string): Promise<Bytes> {
   if (sealed.length < NONCE_BYTES + GCM_TAG_BYTES) throw new Error("ciphertext too short");
   const pt = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: bufFrom(sealed.slice(0, NONCE_BYTES)), additionalData: encodeUtf8(aad) },
+    { name: "AES-GCM", iv: arrayBufferBytes(sealed.subarray(0, NONCE_BYTES)), additionalData: encodeUtf8(aad) },
     await importDekForAesGcm(root),
-    bufFrom(sealed.slice(NONCE_BYTES)),
+    arrayBufferBytes(sealed.subarray(NONCE_BYTES)),
   );
   return new Uint8Array(pt) as Bytes;
 }
@@ -269,7 +269,7 @@ export async function encryptBlob(dek: RootKey, data: Uint8Array, userId: string
 }
 
 export async function decryptBlob(dek: RootKey, data: Uint8Array, userId: string, blobId: string): Promise<Bytes> {
-  return open(dek, bufFrom(data), blobAad(userId, blobId));
+  return open(dek, data, blobAad(userId, blobId));
 }
 
 // File envelope ------------------------------------------------------------
@@ -304,9 +304,9 @@ export async function decryptFile<T>(
   userId: string,
   fileId: string,
 ): Promise<{ header: T; bytes: Bytes }> {
-  const pt = await open(dek, bufFrom(data), fileAad(userId, fileId));
+  const pt = await open(dek, data, fileAad(userId, fileId));
   const nl = pt.indexOf(0x0a);
   if (nl < 0) throw new Error("file envelope: missing header");
-  const header = JSON.parse(decoder.decode(pt.slice(0, nl))) as T;
-  return { header, bytes: bufFrom(pt.slice(nl + 1)) };
+  const header = JSON.parse(decoder.decode(pt.subarray(0, nl))) as T;
+  return { header, bytes: pt.subarray(nl + 1) };
 }

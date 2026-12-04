@@ -11,7 +11,9 @@ import {
 import { decryptEvent, encryptBlob, encryptEvent } from "./crypto";
 import { mediaFromDataUrl, userMessage } from "./messages";
 import { collectChatBlobIds, extractChatBlobs } from "./opfs-chat";
+import * as chatBlobs from "./opfs-chat";
 import { readJson, readText, writeJson, writeText } from "./opfs-core";
+import { MAX_BACKUP_OBJECT_BYTES } from "./backupLifecycle";
 import * as opfs from "./opfs-core";
 import * as api from "./storeClient";
 import { MemoryOpfs } from "./test-support/memoryOpfs";
@@ -90,6 +92,36 @@ it("uploads a newer native save written without an outbox after the chat was bac
   expect(api.appendEvents).toHaveBeenCalledWith("chat", 1, expect.any(Array));
   expect((await readChatHistory("chat"))?.chat).toMatchObject({ title: edited.title });
   expect(await readJson("chats/chat/target.json")).toBeUndefined();
+});
+
+it("leaves an oversized attachment pending without reading it or blocking other chats", async () => {
+  await stashPendingTarget({
+    ...chat(),
+    messages: [userMessage([mediaFromDataUrl("data:image/png;base64,AQ==", "large.png", "image")])],
+  });
+  await stashPendingTarget({ ...chat(), id: "other" });
+  vi.mocked(api.headBlob).mockResolvedValue(false);
+  const attachment = new Blob();
+  vi.spyOn(attachment, "size", "get").mockReturnValue(MAX_BACKUP_OBJECT_BYTES + 1);
+  const readBytes = vi.spyOn(attachment, "arrayBuffer");
+  const getChatBlob = vi.spyOn(chatBlobs, "getChatBlob").mockResolvedValue(attachment);
+  try {
+    const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
+    const activity = vi.fn<(value: SyncActivity) => void>();
+    sync.subscribeActivity(activity);
+    await sync.flushPending();
+
+    expect(getChatBlob).toHaveBeenCalledOnce();
+    expect(readBytes).not.toHaveBeenCalled();
+    expect(api.putBlob).not.toHaveBeenCalled();
+    expect(api.appendEvents).toHaveBeenCalledExactlyOnceWith("other", 0, expect.any(Array));
+    expect(await readJson("chats/chat/target.json")).toBeDefined();
+    expect(activity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pendingCount: 1, lastError: expect.stringContaining("backup limit") }),
+    );
+  } finally {
+    getChatBlob.mockRestore();
+  }
 });
 
 it("uploads and restores an already pending message that exceeded the old chat entry limit", async () => {

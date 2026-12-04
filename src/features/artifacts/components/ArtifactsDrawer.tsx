@@ -19,15 +19,11 @@ import { useBreakpoint } from "@/shared/hooks/useMediaQuery";
 import { FileIcon } from "@/shared/ui/FileIcon";
 import { FileTree } from "./FileTree";
 import { useArtifactEntries, useArtifactFile } from "@/features/artifacts/hooks/useArtifactFiles";
-import {
-  artifactKind,
-  artifactLanguage,
-  processUploadedFile,
-  type ProcessedFile,
-} from "@/features/artifacts/lib/artifacts";
+import { artifactKind, artifactLanguage, processUploadedFile } from "@/features/artifacts/lib/artifacts";
 import type { ArtifactKind } from "@/features/artifacts/lib/artifacts";
 import type { ArtifactRevisionListing, FileSystemManager } from "@/features/artifacts/lib/fs";
 import { useChatActions } from "@/features/chat/hooks/useChat";
+import { beginAttachmentBackupPause } from "@/shared/lib/chatBackupActivity";
 import { getConfig } from "@/shared/config";
 import type { File } from "@/shared/types/file";
 import { cn } from "@/shared/lib/cn";
@@ -106,12 +102,15 @@ async function ingestUploads(
   source: globalThis.File[] | (() => Promise<globalThis.File[]>),
 ): Promise<string | undefined> {
   const fileList = typeof source === "function" ? await source() : source;
-  const batch: ProcessedFile[] = [];
-  for (const file of fileList) {
-    batch.push(...(await processUploadedFile(file)));
+  const resumeBackup = beginAttachmentBackupPause();
+  try {
+    const ingestion = await fs.ingestFiles(fileList.map(processUploadedFile), {
+      origin: { actor: "user", reason: "upload" },
+    });
+    return ingestion.paths.at(-1);
+  } finally {
+    resumeBackup();
   }
-  const ingestion = await fs.ingestFiles(batch, { origin: { actor: "user", reason: "upload" } });
-  return ingestion.paths.at(-1);
 }
 
 export function ArtifactsDrawer() {

@@ -1,10 +1,30 @@
-import { CloudAlert, CloudCheck, CloudOff, CloudSync, CloudUpload } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Cloud, CloudAlert, CloudCheck, CloudOff, CloudSync, CloudUpload } from "lucide-react";
 import { needsAttention, type SyncHealth, useSyncStatus } from "../hooks/useSyncStatus";
 import { describeSyncProgress } from "@/shared/lib/syncProgress";
 
 interface SyncIndicatorProps {
   /** Open the settings drawer at Backup. */
   onClick?: () => void;
+}
+
+const BUSY_DELAY_MS = 1_500;
+
+/** Keep showing the last settled state (null before the first) while connecting or syncing briefly. */
+function useSettledHealth(health: SyncHealth): { health: SyncHealth | null; busy: boolean } {
+  const busy = health === "connecting" || health === "syncing";
+  const [settled, setSettled] = useState<SyncHealth | null>(busy ? null : health);
+  const [showBusy, setShowBusy] = useState(false);
+  if (!busy && settled !== health) setSettled(health);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setShowBusy(true), BUSY_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setShowBusy(false);
+    };
+  }, [busy]);
+  return busy && !showBusy ? { health: settled, busy: false } : { health, busy };
 }
 
 function describe(health: SyncHealth, pendingCount: number): string {
@@ -29,14 +49,18 @@ function describe(health: SyncHealth, pendingCount: number): string {
 /** Small always-visible cloud status in the top bar. Hidden when the
  *  deployment has no sync server. */
 export function SyncIndicator({ onClick }: SyncIndicatorProps) {
-  const { health, pendingCount, progress } = useSyncStatus();
+  const { health: liveHealth, pendingCount, progress } = useSyncStatus();
+  const { health, busy } = useSettledHealth(liveHealth);
 
   if (health === "disabled") return null;
 
-  const attention = needsAttention(health);
-  const description = progress.length
-    ? progress.map((item) => describeSyncProgress(item, item.unit)).join("; ")
-    : describe(health, pendingCount);
+  const attention = health !== null && needsAttention(health);
+  const description =
+    health === null
+      ? "Checking backup…"
+      : busy && progress.length
+        ? progress.map((item) => describeSyncProgress(item, item.unit)).join("; ")
+        : describe(health, pendingCount);
 
   return (
     <button
@@ -50,7 +74,11 @@ export function SyncIndicator({ onClick }: SyncIndicatorProps) {
           : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200"
       }`}
     >
-      <BackupStatusIcon health={health} />
+      {health === null ? (
+        <Cloud size={20} aria-hidden="true" className="shrink-0" />
+      ) : (
+        <BackupStatusIcon health={health} />
+      )}
     </button>
   );
 }

@@ -8,6 +8,7 @@
 
 import { isBackupSessionCurrent } from "./backupLifecycle";
 import { BackupBusyError } from "./backupBusy";
+import { arrayBufferBytes } from "./utils";
 import {
   DIRECT_UPLOAD_CHUNK,
   directUploadHashes,
@@ -281,7 +282,7 @@ export async function getBlob(blobId: string): Promise<Uint8Array | null> {
 }
 
 export async function putBlob(blobId: string, data: Uint8Array | Blob): Promise<void> {
-  const body = data instanceof Blob ? data : new Blob([new Uint8Array(data)]);
+  const body = data instanceof Blob ? data : new Blob([arrayBufferBytes(data)]);
   const path = `${PREFIX}/blobs/${encodeURIComponent(blobId)}`;
   if (await tryDirectUpload(path, body, {})) return;
   await fetchOrThrow(path, {
@@ -315,7 +316,7 @@ type PutFileOptions = ConditionalOptions;
 /** Returns the new ETag, or throws ServerError(412) on CAS mismatch. */
 export async function putFile(fileId: string, data: Uint8Array, opts: PutFileOptions = {}): Promise<string> {
   const path = `${PREFIX}/files/${encodeURIComponent(fileId)}`;
-  const body = new Blob([new Uint8Array(data)]);
+  const body = new Blob([arrayBufferBytes(data)]);
   const direct = await tryDirectUpload(path, body, opts);
   if (direct) return unquote(direct.headers.get("ETag") ?? "");
   const res = await storeFetch(path, {
@@ -396,7 +397,7 @@ export interface FileUpload extends ConditionalOptions {
 export async function putFiles(files: FileUpload[]): Promise<string[]> {
   const form = new FormData();
   form.append("manifest", JSON.stringify(files.map(({ id, ifMatch, ifNoneMatch }) => ({ id, ifMatch, ifNoneMatch }))));
-  for (const file of files) form.append(file.id, new Blob([new Uint8Array(file.data)]), file.id);
+  for (const file of files) form.append(file.id, new Blob([arrayBufferBytes(file.data)]), file.id);
   const res = await storeFetch(`${PREFIX}/files`, { method: "POST", body: form });
   if (res.status === 412) throw new ServerError(412, "file conflict");
   await ensureOk(res);

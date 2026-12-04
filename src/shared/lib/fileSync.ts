@@ -1,5 +1,10 @@
 import { SyncProgressTracker, type SyncProgress } from "./syncProgress";
-import { isBackupSessionCurrent, withBackupStorage, WorkspaceOwnerError } from "./backupLifecycle";
+import {
+  isBackupSessionCurrent,
+  MAX_BACKUP_OBJECT_BYTES,
+  withBackupStorage,
+  WorkspaceOwnerError,
+} from "./backupLifecycle";
 import { withPersistenceLock } from "./persistence";
 import { publishStorageChanges } from "./storageChanges";
 /**
@@ -21,6 +26,7 @@ import { publishStorageChanges } from "./storageChanges";
 
 import { areFileBackupsPaused, requireFileBackupReady, BackupPausedError } from "./chatBackupActivity";
 import { BackupBusyError } from "./backupBusy";
+import { BackupMemoryError, withBackupBuffer } from "./backupMemory";
 import * as api from "./storeClient";
 import { chatWorkspaceState, keptChatWorkspaces, releaseChatWorkspace } from "./chatSync";
 import { localChatPath } from "./localChats";
@@ -30,10 +36,12 @@ import {
   getRoot,
   type IndexEntry,
   onOpfsMutation,
+  readBlob,
   readBytes,
   readFileMetadata,
   readJson,
   replaceFileIfUnchanged,
+  retryStaleRead,
   writeBlob,
   writeJson,
 } from "./opfs-core";
@@ -42,10 +50,6 @@ import {
 const CHAT_FILE_PREFIX = /^chats\/[^/]+\/(artifacts|artifact-state|artifact-versions)\//;
 const STATE_FILE = "_sync/files.json";
 const FLUSH_DEBOUNCE_MS = 2_000;
-/** Files above this are kept local-only (encryption buffers the whole
- *  file in memory, so the cap guards the tab, not the server). Sized to
- *  fit large office documents and notebook media. */
-const MAX_FILE_BYTES = 256 * 1024 * 1024;
 /** Small files upload together, publishing one backup index update per batch.
  *  The server accepts up to 100 files per batch. */
 const BATCH_MAX_FILES = 100;
@@ -59,6 +63,8 @@ export interface FileSyncActivity {
   pendingCount: number;
   lastSyncAt: string | null; // ISO
   lastError: string | null;
+  /** Files kept on this device only, with the reason. */
+  localOnly: string[];
 }
 
 interface FileHeader {
@@ -207,6 +213,7 @@ export class FileSync {
 
   /** Paths with local changes awaiting push. */
   private dirty = new Set<string>();
+  private localOnly = new Map<string, string>();
   private removedDirectories = new Set<string>();
   private restoredPaths = new Set<string>();
   private mutationVersion = new Map<string, number>();
@@ -263,6 +270,7 @@ export class FileSync {
     pendingCount: 0,
     lastSyncAt: null,
     lastError: null,
+    localOnly: [],
     progress: [],
   };
   private progress = new SyncProgressTracker(() => this.setActivity({}));
@@ -289,11 +297,12 @@ export class FileSync {
     return () => this.activityListeners.delete(fn);
   }
 
-  private setActivity(patch: Partial<Omit<FileSyncActivity, "syncing" | "progress">>): void {
+  private setActivity(patch: Partial<Omit<FileSyncActivity, "syncing" | "progress" | "localOnly">>): void {
     const progress = this.progress.snapshot;
     this.activity = {
       ...this.activity,
       pendingCount: this.dirty.size,
+      localOnly: [...this.localOnly.values()],
       ...patch,
       progress,
       syncing: progress.length > 0,
@@ -416,21 +425,31 @@ export class FileSync {
   /** Upload one path on its own; returns false when the flush should stop. */
   private async syncPath(path: string, progress: SyncProgressTask): Promise<boolean> {
     try {
-      await this.resolvePath(path);
+      await withBackupBuffer(async () => {
+        requireFileBackupReady();
+        await this.resolvePath(path);
+      });
+      this.localOnly.delete(path);
       // Checkpoint each confirmed upload so a reload doesn't re-download it.
       await this.saveState();
       progress.advance();
       return true;
     } catch (err) {
+      if (err instanceof FileTooLargeError) {
+        // A later edit or full sync marks the file dirty again.
+        this.localOnly.set(path, err.message);
+        progress.advance();
+        return true;
+      }
       this.dirty.add(path);
       if (err instanceof BackupPausedError) return false;
-      if (err instanceof BackupBusyError) {
+      if (err instanceof BackupBusyError || err instanceof BackupMemoryError) {
         this.scheduleFlush(err.retryAfterMs);
         return false;
       }
       this.setActivity({ lastError: err instanceof Error ? err.message : String(err) });
       console.warn(`fileSync: flush failed for ${path}`, err);
-      return err instanceof FileTooLargeError;
+      return false;
     }
   }
 
@@ -439,13 +458,20 @@ export class FileSync {
     try {
       const meta = await readFileMetadata(path);
       if (!meta || meta.size > BATCH_MAX_FILE_BYTES) return undefined;
-      const bytes = await readBytes(path);
-      if (!bytes || bytes.length > BATCH_MAX_FILE_BYTES) return undefined;
       const entry = this.state.entries[path];
       const id = entry?.id ?? (await fileIdFor(path));
       const header: FileHeader = { path, mtime: meta.lastModified ?? Date.now() };
-      const cipher = await encryptFile(this.dek, header, bytes, this.accountId, id);
-      return { path, id, entry, header, cipher };
+      return await withBackupBuffer(async () => {
+        requireFileBackupReady();
+        const bytes = await retryStaleRead(async () => {
+          const blob = await readBlob(path);
+          if (!blob || blob.size > BATCH_MAX_FILE_BYTES) return undefined;
+          return new Uint8Array(await blob.arrayBuffer());
+        });
+        if (!bytes) return undefined;
+        const cipher = await encryptFile(this.dek, header, bytes, this.accountId, id);
+        return { path, id, entry, header, cipher };
+      });
     } catch {
       return undefined;
     }
@@ -781,11 +807,19 @@ export class FileSync {
       return;
     }
 
-    const bytes = await readBytes(path);
-    if (!bytes) return;
-    if (Math.max(meta.size, bytes.length) > MAX_FILE_BYTES) {
+    if (meta.size > MAX_BACKUP_OBJECT_BYTES) {
       throw new FileTooLargeError(`${path} exceeds the 256 MiB backup limit.`);
     }
+    const bytes = await retryStaleRead(async () => {
+      const blob = await readBlob(path);
+      if (!blob) return undefined;
+      // A write may have replaced the file since the metadata check.
+      if (blob.size > MAX_BACKUP_OBJECT_BYTES) {
+        throw new FileTooLargeError(`${path} exceeds the 256 MiB backup limit.`);
+      }
+      return new Uint8Array(await blob.arrayBuffer());
+    });
+    if (!bytes) return;
 
     const id = entry?.id ?? (await fileIdFor(path));
     const header: FileHeader = { path, mtime: meta.lastModified ?? Date.now() };

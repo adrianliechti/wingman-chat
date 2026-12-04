@@ -691,6 +691,22 @@ describe("coordinated artifact tools", () => {
     expect(opfs.writeArtifact).not.toHaveBeenCalled();
   });
 
+  it("rolls back an earlier attachment if reading a later one fails", async () => {
+    const readSecond = vi.fn(async () => {
+      expect(files.get("/first.bin")?.content).toBe("first");
+      throw new Error("attachment could not be read");
+    });
+    await expect(
+      new FileSystemManager("ingest-read-failure").ingestFiles([
+        { path: "/first.bin", content: async () => "first" },
+        { path: "/second.bin", content: readSecond },
+      ]),
+    ).rejects.toThrow("attachment could not be read");
+    expect(readSecond).toHaveBeenCalledOnce();
+    expect(files.has("/first.bin")).toBe(false);
+    expect(files.has("/second.bin")).toBe(false);
+  });
+
   it("rejects moving onto an ancestor directory without overwriting nested sources", async () => {
     files.set("/parent/nested/x.txt", { content: "one" });
     files.set("/parent/nested/nested/x.txt", { content: "two" });

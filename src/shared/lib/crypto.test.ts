@@ -52,9 +52,11 @@ describe("event encryption", () => {
 describe("blob encryption", () => {
   it("round-trips data", async () => {
     const dek = await generateStoreKey();
-    const data = new Uint8Array([1, 2, 3, 4, 5]);
+    const data = new Uint8Array([0, 1, 2, 3, 4, 5, 0]).subarray(1, 6);
     const cipher = await encryptBlob(dek, data, "user1", "blob1");
-    expect(await decryptBlob(dek, cipher, "user1", "blob1")).toEqual(data);
+    const paddedCipher = new Uint8Array(cipher.length + 2);
+    paddedCipher.set(cipher, 1);
+    expect(await decryptBlob(dek, paddedCipher.subarray(1, -1), "user1", "blob1")).toEqual(data);
   });
 
   it("rejects a blob bound to a different id", async () => {

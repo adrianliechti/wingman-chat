@@ -5,6 +5,7 @@ import { notify } from "@/shared/lib/notify";
 import { formatBytes, readAsDataURL, resizeImageBlob } from "@/shared/lib/utils";
 import type { ContentPart } from "@tanstack/ai";
 import { mediaFromDataUrl, type MediaPart } from "@/shared/lib/messages";
+import { beginAttachmentBackupPause } from "@/shared/lib/chatBackupActivity";
 
 interface UseFileAttachmentsOptions {
   draftKey: string;
@@ -79,6 +80,7 @@ export function useFileAttachments({
   const handleFiles = useCallback(
     (files: File[]) => {
       const ids = files.map((file) => `${file.name}-${crypto.randomUUID()}`);
+      const resumeBackup = beginAttachmentBackupPause();
       setExtractingAttachments((prev) => new Set([...prev, ...ids]));
       const work = intake.current
         .catch(() => {})
@@ -137,24 +139,19 @@ export function useFileAttachments({
             setPendingFiles((prev) => [...prev, ...artifacts]);
           }
 
-          // Resize/encode images now; keep each original (or null) aligned with its
-          // attachment so removal and send stay in step.
+          // Decode one full-resolution image at a time to bound transient memory.
           if (images.length > 0) {
-            const settled = await Promise.allSettled(
-              images.map(async ({ file, keepOriginal }) => {
+            const valid: { content: MediaPart; original: File | null }[] = [];
+            for (const { file, keepOriginal } of images) {
+              try {
                 const blob = await resizeImageBlob(file, 1920, 1920);
                 const dataUrl = await readAsDataURL(blob);
                 const content = mediaFromDataUrl(dataUrl, file.name, "image");
-                return { content, original: keepOriginal ? file : null };
-              }),
-            );
-
-            const valid = settled
-              .filter(
-                (r): r is PromiseFulfilledResult<{ content: MediaPart; original: File | null }> =>
-                  r.status === "fulfilled",
-              )
-              .map((r) => r.value);
+                valid.push({ content, original: keepOriginal ? file : null });
+              } catch {
+                // A failed image does not discard other attachments in the selection.
+              }
+            }
 
             update((d) => ({
               ...d,
@@ -164,6 +161,7 @@ export function useFileAttachments({
           }
         })
         .finally(() => {
+          resumeBackup();
           setExtractingAttachments((prev) => {
             const next = new Set(prev);
             for (const id of ids) next.delete(id);

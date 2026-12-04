@@ -23,6 +23,7 @@ interface SyncStatus {
   pendingCount: number;
   lastSyncAt: string | null;
   lastError: string | null;
+  localOnly: string[];
   pinProtected: boolean;
   passkeyProtected: boolean;
   remembered: boolean;
@@ -108,6 +109,7 @@ export function useSyncStatus(): SyncStatus {
     pendingCount: (chat?.pendingCount ?? 0) + (files?.pendingCount ?? 0),
     lastSyncAt,
     lastError: initError ?? files?.lastError ?? chat?.lastError ?? null,
+    localOnly: files?.localOnly ?? [],
     pinProtected,
     passkeyProtected,
     remembered,

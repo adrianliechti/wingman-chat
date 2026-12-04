@@ -5,6 +5,8 @@ export const WORKSPACE_OWNER_KEY = "wingman:workspace-owner";
 export const BACKUP_RESET_KEY = "wingman:backup-reset";
 export const REOPEN_BACKUP_SETTINGS_KEY = "wingman:reopen-backup-settings";
 export const BACKUP_GENERATION_KEY = "wingman:backup-generation";
+/** Backup encryption buffers each object in memory. */
+export const MAX_BACKUP_OBJECT_BYTES = 256 * 1024 * 1024;
 /** Holds the generation that wiped local storage; peers must drop, not flush, their pending saves. */
 export const STORAGE_RESET_KEY = "wingman:storage-reset";
 

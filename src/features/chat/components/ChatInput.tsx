@@ -372,17 +372,11 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
           messageParts.push(...completion.selections.map(skillRefPart));
 
           // Persist pending files (and original images) to the workspace at send.
-          const toArtifacts = (list: File[]) =>
-            Promise.all(
-              list.map(async (file) => {
-                return processUploadedFile(file);
-              }),
-            ).then((results) => results.flat());
-
-          const fileArtifacts = await toArtifacts(pendingFiles);
-          const imageArtifacts = await toArtifacts(pendingImages.filter((f): f is File => f != null));
-          const screenCaptureArtifacts = screenCaptureFile ? await toArtifacts([screenCaptureFile]) : [];
-          const artifacts = [...fileArtifacts, ...imageArtifacts, ...screenCaptureArtifacts];
+          const artifacts = [
+            ...pendingFiles,
+            ...pendingImages.filter((file): file is File => file !== null),
+            ...(screenCaptureFile ? [screenCaptureFile] : []),
+          ].map(processUploadedFile);
 
           // Reference every persisted attachment by its workspace path so the
           // model can read/edit it by name. Images are also shown inline (vision),

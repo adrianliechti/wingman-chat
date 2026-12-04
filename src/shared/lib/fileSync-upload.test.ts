@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.mocked(api.listFiles).mockResolvedValue([]);
 });
 
-it("reports oversized files as pending without blocking other uploads", async () => {
+it("keeps oversized files local without reporting an error or blocking other uploads", async () => {
   const path = "agents/large/file.bin";
   memory.put(path, "small test data");
   memory.put("agents/other/file.bin", "other");
@@ -38,6 +38,10 @@ it("reports oversized files as pending without blocking other uploads", async ()
     const result = await original(requested);
     return requested === path && result ? { ...result, size: 256 * 1024 * 1024 + 1 } : result;
   });
+  const reads: string[] = [];
+  memory.beforeSnapshotRead = async (requested) => {
+    reads.push(requested);
+  };
   try {
     const sync = await FileSync.create({
       userId: "alice",
@@ -49,8 +53,10 @@ it("reports oversized files as pending without blocking other uploads", async ()
     sync.subscribeActivity((value) => {
       activity = value;
     });
-    expect(activity.pendingCount).toBe(1);
-    expect(activity.lastError).toContain("256 MiB backup limit");
+    expect(activity.pendingCount).toBe(0);
+    expect(activity.lastError).toBeNull();
+    expect(activity.localOnly).toEqual([expect.stringContaining("256 MiB backup limit")]);
+    expect(reads).not.toContain(path);
     expect(api.putFile).toHaveBeenCalledOnce();
   } finally {
     metadata.mockRestore();
@@ -79,6 +85,37 @@ it("reports the initial file backup total and advances only confirmed uploads", 
     pendingCount: 1,
     lastError: "upload interrupted",
   });
+});
+
+it("keeps a file pending after an allocation failure and retries automatically", async () => {
+  const path = "agents/example/attachment.bin";
+  const sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: generateDEK() });
+  const flush = vi.spyOn(sync, "flushDirty");
+  const originalRead = memory.beforeSnapshotRead;
+  const read = vi.fn(async (requested: string) => {
+    if (requested === path) throw new RangeError("Array buffer allocation failed");
+  });
+  memory.put(path, "saved attachment");
+  memory.beforeSnapshotRead = read;
+  vi.useFakeTimers();
+  try {
+    await sync.fullSync();
+    expect(api.putFile).not.toHaveBeenCalled();
+    const activity = vi.fn<(value: FileSyncActivity) => void>();
+    sync.subscribeActivity(activity);
+    expect(activity).toHaveBeenLastCalledWith(expect.objectContaining({ pendingCount: 1, lastError: null }));
+    expect(read.mock.calls.filter(([requested]) => requested === path)).toHaveLength(1);
+
+    memory.beforeSnapshotRead = originalRead;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(flush).toHaveBeenCalledOnce();
+    await flush.mock.results[0].value;
+    expect(api.putFile).toHaveBeenCalledOnce();
+    expect(activity).toHaveBeenLastCalledWith(expect.objectContaining({ pendingCount: 0, lastError: null }));
+  } finally {
+    sync.stop();
+    vi.useRealTimers();
+  }
 });
 
 it("preserves the previous account workspace when another account signs in", async () => {
