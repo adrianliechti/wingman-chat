@@ -515,6 +515,13 @@ export class ChatSync {
     }
 
     await this.refreshDeletions();
+    // Saves during the network work must not be hidden by a list built before them.
+    for (const id of [...this.dirty]) {
+      await withChatTarget(id, async () => {
+        const target = await readPendingTarget(id);
+        if (target) this.pendingTargets.set(id, target);
+      });
+    }
     const out = this.composeChats();
 
     // Adopting another tab's baseline changes the view even without a download.

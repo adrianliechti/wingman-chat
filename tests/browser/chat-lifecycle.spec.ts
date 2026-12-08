@@ -397,3 +397,54 @@ for (const ending of ["finish", "stop", "error"] as const) {
     expect(appends).toBe(1);
   });
 }
+
+test("a prompt sent while a backup pull lists the server stays visible during its run", async ({ page }) => {
+  let key: object | null = null;
+  let revision = 0;
+  let releaseListing: (() => void) | undefined;
+  let holdListing = true;
+  await page.route("**/config.json", (route) =>
+    route.fulfill({ json: { models: [], backup: { provider: "onedrive" } } }),
+  );
+  await page.route(/\/api\/v1\/|\/me$/, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/me")) return route.fulfill({ json: { id: "alice" } });
+    if (path.endsWith("/keystore")) {
+      if (request.method() === "GET")
+        return key ? route.fulfill({ json: key, headers: { ETag: `"${revision}"` } }) : route.fulfill({ status: 404 });
+      key = request.postDataJSON();
+      revision++;
+      return route.fulfill({ status: 204, headers: { ETag: `"${revision}"` } });
+    }
+    if (path.endsWith("/chats") && request.method() === "GET" && holdListing) {
+      holdListing = false;
+      await new Promise<void>((resolve) => (releaseListing = resolve));
+      return route.fulfill({ json: [] });
+    }
+    if (path.endsWith("/events") && request.method() === "POST") {
+      const frames = request.postData()!.split("\n").filter(Boolean);
+      return route.fulfill({ json: { newSeq: Number(request.headers()["x-expected-seq"]) + frames.length } });
+    }
+    if (request.method() === "PUT" || request.method() === "DELETE")
+      return route.fulfill({ status: 204, headers: { ETag: '"file"' } });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("/tests/browser/fixtures/chat-lifecycle.html");
+  await page.waitForFunction(() => window.chatE2E?.state().ready);
+  await page.evaluate(() => window.chatE2E.enableBackups());
+  await expect.poll(() => !!releaseListing).toBe(true);
+  await page.evaluate(() => window.chatE2E.send("Keep my prompt"));
+  await page.waitForFunction(() => window.chatE2E.state().calls.length === 1);
+  await page.evaluate(() => window.chatE2E.flush());
+  await expect(page.getByTestId("messages")).toContainText("Keep my prompt");
+  const pulled = page.evaluate(() => window.chatE2E.pull());
+  releaseListing!();
+  await pulled;
+  await page.evaluate(() => window.chatE2E.stream(0, "Streaming answer"));
+  await expect(page.getByTestId("messages")).toContainText("Streaming answer");
+  const state = await page.evaluate(() => window.chatE2E.state());
+  expect(state.loadedId).toBe(state.chatId);
+  expect(state.chats.map((chat) => chat.id)).toContain(state.chatId);
+  await expect(page.getByTestId("messages")).toContainText("Keep my prompt");
+});

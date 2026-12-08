@@ -625,6 +625,24 @@ it("reports restored chats and clears progress when a remote read fails", async 
   expect(activity.at(-1)).toMatchObject({ syncing: false, progress: [], lastError: "download interrupted" });
 });
 
+it("includes chats saved locally while a pull was listing the backup", async () => {
+  stubWebLocks();
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
+  let release!: () => void;
+  vi.mocked(api.listChats).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve([]);
+      }),
+  );
+  const pull = sync.pull();
+  await vi.waitFor(() => expect(release).toBeDefined());
+  const sent = { ...chat(), id: "sent" };
+  await stashPendingTarget(sent);
+  release();
+  expect(await pull).toMatchObject([sent]);
+});
+
 it("resets backup baselines while preserving chats, pending edits, attachments, and workspace files", async () => {
   const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
   const value = chat();

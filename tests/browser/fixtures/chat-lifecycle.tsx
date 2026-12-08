@@ -221,6 +221,10 @@ function Fixture() {
       await storeSession.initSession();
       await storeSession.setPin("test-pin");
     },
+    pull: async () => {
+      const session = await storeSession.initSession();
+      if (session.status === "ready") await session.sync.pull();
+    },
     readRecord: (id: string, legacy = false) =>
       readJson<StoredChat>(`chats/${id}/${legacy ? "chat.legacy.json" : "chat.json"}`),
     writeRecord: (id: string, record: StoredChat) => writeJson(`chats/${id}/chat.json`, record),
@@ -400,6 +404,7 @@ declare global {
       seed(id: string, parts: ContentPart[]): Promise<void>;
       flush(): Promise<void>;
       enableBackups(): Promise<void>;
+      pull(): Promise<void>;
       readRecord(id: string, legacy?: boolean): Promise<StoredChat | undefined>;
       writeRecord(id: string, record: StoredChat): Promise<void>;
       unmount(): void;
