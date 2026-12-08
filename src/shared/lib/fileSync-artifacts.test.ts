@@ -20,10 +20,12 @@ import {
 } from "./opfs-artifacts";
 import { artifactRevision } from "@/shared/types/artifact";
 import { generateStoreKey } from "./test-support/storeKey";
+import { fileDigest, hasUnbackedChatFiles } from "./fileSyncStorage";
 
 vi.mock("./storeClient", async (importOriginal) => ({
   ServerError: (await importOriginal<typeof import("./storeClient")>()).ServerError,
   listFiles: vi.fn(),
+  listFileStates: vi.fn(async () => ({ files: await (await import("./storeClient")).listFiles() })),
   listChats: vi.fn(),
   getFile: vi.fn(),
   putFile: vi.fn(),
@@ -35,6 +37,12 @@ const memory = new MemoryOpfs();
 async function idFor(path: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(path));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function recordDeletions(...ids: string[]) {
+  vi.mocked(api.listFileStates).mockImplementation(async () => ({
+    files: await api.listFiles(),
+    deleted: new Set(ids),
+  }));
 }
 let sync: FileSync | undefined;
 beforeEach(() => {
@@ -105,6 +113,96 @@ it("does not restore an unknown remote file after its directory is deleted durin
   expect(await readText(path)).toBeUndefined();
 });
 
+it("does not checkpoint a peer's edit as the file the restore just wrote", async () => {
+  const key = await generateStoreKey();
+  const path = "agents/one/notes.txt";
+  const id = await idFor(path);
+  const data = await encryptFile(key, { path, mtime: 1000 }, new TextEncoder().encode("restored"), "alice", id);
+  memory.tickMtimes = true;
+  let peerSaved = false;
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: async () => memory.root },
+    locks: {
+      async request(name: string, options: unknown, callback?: () => Promise<unknown>) {
+        const operation = typeof options === "function" ? (options as () => Promise<unknown>) : callback!;
+        const result = await operation();
+        if (name === `wingman:file:${path}` && !peerSaved && memory.closed.includes(path)) {
+          // The peer acquires the file lock immediately after the restore releases it.
+          peerSaved = true;
+          memory.put(path, "new work from another tab");
+        }
+        return result;
+      },
+    },
+  });
+  vi.mocked(api.listFiles).mockResolvedValue([{ id, etag: "remote", size: data.length, updated: "2026-01-01" }]);
+  vi.mocked(api.getFile).mockResolvedValue({ etag: "remote", data });
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  await sync.fullSync();
+  expect(await readText(path)).toBe("new work from another tab");
+
+  vi.mocked(api.listFiles).mockResolvedValue([]);
+  recordDeletions(id);
+  await sync.fullSync();
+  expect(await readText(path)).toBe("new work from another tab");
+  expect(api.putFile).toHaveBeenCalledWith(id, expect.any(Uint8Array), { ifMatch: "remote" });
+});
+
+it("keeps a tracked edit that shares the confirmed timestamp when its backup is deleted", async () => {
+  const path = "agents/one/notes.txt";
+  const id = await idFor(path);
+  const key = await generateStoreKey();
+  memory.put(path, "previous");
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  await sync.fullSync();
+  const timestamp = (await readFileMetadataFor(path))?.lastModified;
+
+  memory.put(path, "new work");
+  expect((await readFileMetadataFor(path))?.lastModified).toBe(timestamp);
+  recordDeletions(id);
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  await sync.fullSync();
+  expect(await readText(path)).toBe("new work");
+  const upload = vi.mocked(api.putFile).mock.lastCall!;
+  expect(upload[0]).toBe(id);
+  const { bytes } = await decryptFile(key, upload[1], "alice", id);
+  expect(new TextDecoder().decode(bytes)).toBe("new work");
+});
+
+it("keeps both versions when a tracked edit shares the confirmed timestamp and the remote file changes", async () => {
+  const path = "agents/one/notes.txt";
+  const id = await idFor(path);
+  const key = await generateStoreKey();
+  memory.put(path, "previous");
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  await sync.fullSync();
+
+  memory.put(path, "new work");
+  const data = await encryptFile(key, { path, mtime: 2000 }, new TextEncoder().encode("remote version"), "alice", id);
+  vi.mocked(api.listFiles).mockResolvedValue([{ id, etag: "remote", size: data.length, updated: "2026-01-01" }]);
+  vi.mocked(api.getFile).mockResolvedValue({ etag: "remote", data });
+  vi.mocked(api.putFile).mockRejectedValueOnce(new api.ServerError(412, "file conflict"));
+  await sync.fullSync();
+
+  expect(await readText(path)).toBe("remote version");
+  const copy = [...memory.files.keys()].find((path) => path.includes("(conflicted copy "));
+  expect(copy).toBeDefined();
+  expect(await readText(copy!)).toBe("new work");
+});
+
+it("checks the confirmed contents before allowing a chat workspace to be removed", async () => {
+  const path = "chats/one/artifacts/notes.txt";
+  memory.put(path, "previous");
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: await generateStoreKey() });
+  await sync.fullSync();
+  expect(await hasUnbackedChatFiles("alice", "one")).toBe(false);
+  const timestamp = (await readFileMetadataFor(path))?.lastModified;
+
+  memory.put(path, "new work");
+  expect((await readFileMetadataFor(path))?.lastModified).toBe(timestamp);
+  expect(await hasUnbackedChatFiles("alice", "one")).toBe(true);
+});
+
 it.each(["update", "deletion"])("preserves a local edit made while a remote %s is being listed", async (kind) => {
   const key = await generateStoreKey();
   const path = "agents/one/AGENTS.md";
@@ -130,6 +228,133 @@ it.each(["update", "deletion"])("preserves a local edit made while a remote %s i
   await sync.fullSync();
   expect(await readText(path)).toBe("local edit");
   expect(api.putFile).toHaveBeenCalled();
+});
+
+it.each([false, true])("applies a remote deletion only if the server records it: %s", async (recorded) => {
+  const path = "agents/one/AGENTS.md";
+  const id = await idFor(path);
+  memory.put(path, "last version this device saw");
+  const { lastModified } = (await readFileMetadataFor(path))!;
+  await writeJson("_sync/files.json", {
+    userId: "alice",
+    entries: {
+      [path]: {
+        id,
+        etag: "seen",
+        mtime: lastModified,
+        digest: await fileDigest(new Blob(["last version this device saw"])),
+      },
+    },
+  });
+  if (recorded) recordDeletions(id);
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: await generateStoreKey() });
+
+  let activity!: FileSyncActivity;
+  sync.subscribeActivity((value) => (activity = value));
+  await sync.fullSync();
+  if (recorded) {
+    expect(await readText(path)).toBeUndefined();
+  } else {
+    expect(await readText(path)).toBe("last version this device saw");
+    expect(activity.localOnly).toEqual([expect.stringContaining(path)]);
+  }
+  expect(activity.lastError).toBeNull();
+  expect(api.putFile).not.toHaveBeenCalled();
+});
+
+it.each(["updated", "deleted"])("trusts the timestamp of older tracking when the remote file is %s", async (state) => {
+  const path = "agents/one/notes.txt";
+  const id = await idFor(path);
+  const key = await generateStoreKey();
+  memory.put(path, "previous");
+  const { lastModified } = (await readFileMetadataFor(path))!;
+  await writeJson("_sync/files.json", {
+    userId: "alice",
+    entries: { [path]: { id, etag: "old", mtime: lastModified } },
+  });
+  const data = await encryptFile(key, { path, mtime: 1000 }, new TextEncoder().encode("remote edit"), "alice", id);
+  if (state === "updated") {
+    vi.mocked(api.listFiles).mockResolvedValue([{ id, etag: "new", size: data.length, updated: "2026-01-01" }]);
+    vi.mocked(api.getFile).mockResolvedValue({ etag: "new", data });
+  } else {
+    recordDeletions(id);
+  }
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+
+  await sync.fullSync();
+  expect(await readText(path)).toBe(state === "updated" ? "remote edit" : undefined);
+  expect([...memory.files.keys()].some((name) => name.includes("(conflicted copy "))).toBe(false);
+  expect(api.putFile).not.toHaveBeenCalled();
+});
+
+it("restores healthy files even if one download fails", async () => {
+  const key = await generateStoreKey();
+  const broken = await idFor("agents/one/missing.txt");
+  const path = "agents/one/working.txt";
+  const id = await idFor(path);
+  const data = await encryptFile(key, { path, mtime: 1000 }, new TextEncoder().encode("restored"), "alice", id);
+  vi.mocked(api.listFiles).mockResolvedValue(
+    [broken, id].map((id) => ({ id, etag: "remote", size: data.length, updated: "2026-01-01" })),
+  );
+  vi.mocked(api.getFile).mockRejectedValueOnce(new Error("Temporary download failure")).mockResolvedValue({
+    etag: "remote",
+    data,
+  });
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  await expect(sync.fullSync()).rejects.toThrow("1 backup file could not be restored");
+  expect(await readText(path)).toBe("restored");
+});
+
+it("repairs a backup file lost without a recorded deletion with a conditional upload", async () => {
+  const key = await generateStoreKey();
+  const path = "agents/one/document.txt";
+  const id = await idFor(path);
+  memory.put(path, "local work");
+  const { lastModified } = (await readFileMetadataFor(path))!;
+  await writeJson("_sync/files.json", {
+    userId: "alice",
+    entries: { [path]: { id, mtime: lastModified, etag: "previous" } },
+  });
+  recordDeletions();
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+
+  await sync.fullSync();
+
+  expect(api.putFile).toHaveBeenCalledExactlyOnceWith(id, expect.any(Uint8Array), { ifNoneMatch: "*" });
+  const { bytes } = await decryptFile(key, vi.mocked(api.putFile).mock.calls[0][1], "alice", id);
+  expect(new TextDecoder().decode(bytes)).toBe("local work");
+  expect(await readText(path)).toBe("local work");
+});
+
+it("keeps an unconfirmed file and backs up other work while the server does not record deletions", async () => {
+  const key = await generateStoreKey();
+  const path = "agents/one/document.txt";
+  const id = await idFor(path);
+  const added = "agents/two/document.txt";
+  memory.put(path, "local work");
+  memory.put(added, "new document");
+  const { lastModified } = (await readFileMetadataFor(path))!;
+  await writeJson("_sync/files.json", {
+    userId: "alice",
+    entries: { [path]: { id, mtime: lastModified, etag: "previous" } },
+  });
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  let activity!: FileSyncActivity;
+  sync.subscribeActivity((value) => (activity = value));
+
+  await sync.fullSync();
+  expect(activity.lastError).toBeNull();
+  expect(activity.localOnly).toEqual([expect.stringContaining(path)]);
+  expect(api.putFile).toHaveBeenCalledExactlyOnceWith(await idFor(added), expect.any(Uint8Array), { ifNoneMatch: "*" });
+  expect(await readText(path)).toBe("local work");
+
+  vi.mocked(api.listFiles).mockResolvedValue([
+    { id: await idFor(added), etag: "etag", size: 12, updated: "2026-01-01" },
+    { id, etag: "previous", size: 10, updated: "2026-01-01" },
+  ]);
+  await sync.fullSync();
+  expect(activity.localOnly).toEqual([]);
+  expect(await readText(path)).toBe("local work");
 });
 
 it("backs up current artifacts, immutable revisions, and workspace data without chat internals", async () => {
@@ -396,14 +621,42 @@ describe("chat workspace files follow their chat's deletion", () => {
     const { lastModified } = (await readFileMetadataFor(path))!;
     await writeJson("_sync/files.json", {
       userId: "alice",
-      entries: { [path]: { id, etag: "etag", mtime: lastModified } },
+      entries: { [path]: { id, etag: "etag", mtime: lastModified, digest: await fileDigest(new Blob(["report"])) } },
     });
     await writeJson("chats/one/target.json", { id: "one", messages: [] });
     vi.mocked(api.listChats).mockResolvedValue([{ id: "one", headSeq: 5, updated: "2026-01-02" }]);
+    recordDeletions(id);
     sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
     await sync.fullSync();
     expect(await readText(path)).toBeUndefined();
     expect(api.putFile).not.toHaveBeenCalled();
+  });
+
+  it("keeps the workspace and its unbacked work until chat sync handles a remote deletion", async () => {
+    const key = await generateStoreKey();
+    const id = await idFor(path);
+    const localOnly = "chats/one/artifacts/pending.txt";
+    memory.put(path, "last copy of the backed-up artifact");
+    memory.put(localOnly, "local work");
+    await writeJson("chats/one/chat.json", { id: "one", messages: [] });
+    const { lastModified } = (await readFileMetadataFor(path))!;
+    await writeJson("_sync/files.json", {
+      userId: "alice",
+      entries: { [path]: { id, etag: "etag", mtime: lastModified } },
+    });
+    vi.mocked(api.listChats).mockResolvedValue([{ id: "one", headSeq: 5, updated: "2026-01-02", deleted: true }]);
+    recordDeletions(id);
+    sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+
+    await sync.fullSync();
+    expect(await readText(path)).toBe("last copy of the backed-up artifact");
+    expect(await readText(localOnly)).toBe("local work");
+    expect(api.putFile).not.toHaveBeenCalled();
+
+    await writeJson(marker, { id: "one", token: "t", kind: "reupload" });
+    await sync.fullSync();
+    expect(api.putFile).toHaveBeenCalledWith(id, expect.anything(), { ifMatch: "etag" });
+    expect(api.putFile).toHaveBeenCalledWith(await idFor(localOnly), expect.anything(), { ifNoneMatch: "*" });
   });
 
   it.each(["marker", "pending edit"])("re-uploads files of a chat recreated by a %s", async (reason) => {
@@ -485,16 +738,17 @@ describe("file conflicts keep the losing version", () => {
     expect(await readText(await copyOf(loser))).toBe(loser);
   });
 
-  it("when an untracked local file is older than the backup's copy", async () => {
+  it.each([1000, 9e15])("when an untracked local file has a different body and remote mtime %s", async (mtime) => {
     const key = await generateStoreKey();
     const id = await idFor(path);
-    memory.put(path, "local");
-    const data = await encryptFile(key, { path, mtime: 9e15 }, new TextEncoder().encode("remote"), "alice", id);
+    const local = "local!";
+    memory.put(path, local);
+    const data = await encryptFile(key, { path, mtime }, new TextEncoder().encode("remote"), "alice", id);
     vi.mocked(api.listFiles).mockResolvedValue([{ id, etag: "remote", updated: "2026-01-01", size: data.length }]);
     vi.mocked(api.getFile).mockResolvedValue({ etag: "remote", data });
     sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
     await sync.fullSync();
     expect(await readText(path)).toBe("remote");
-    expect(await readText(await copyOf("local"))).toBe("local");
+    expect(await readText(await copyOf(local))).toBe(local);
   });
 });

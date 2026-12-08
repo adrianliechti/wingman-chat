@@ -113,16 +113,16 @@ protected recovery keys are encrypted in the browser before upload. OneDrive see
 opaque objects and a metadata index containing sizes, resource IDs and timing.
 
 Chat appends upload immutable event segments. When several chats are pending,
-the browser can group up to eight appends of up to 1 MiB each. OneDrive receives
+the browser can group up to 32 appends of up to 1 MiB each and 15 MiB in total. OneDrive receives
 their segments in parallel and publishes them with one index commit. A stale
 chat head is retried separately. The browser uses the single-chat endpoint for
 larger appends and when a server does not support batches. Chats with attachments
 upload individually. When several workspace files are pending, files up to 4 MiB
-upload together in batches of up to 100 files or 16 MiB; the backend uploads up to
+upload together in batches of up to 250 files or 16 MiB; the backend uploads up to
 16 of a batch's objects in parallel and publishes them with one index commit. A batch
 is all-or-nothing: if any file's precondition fails, nothing is published and
 the browser retries those files one at a time. Several local deletions are likewise
-sent as one batch of up to 100 files with one index commit. A file another device changed
+sent as one batch of up to 250 files with one index commit. A file another device changed
 since this browser's last sync is kept, as with a single deletion. An index publishes committed versions only after their objects
 are uploaded. Failed writes remain pending in the browser. Each backend pod handles up to
 four chat, file, or blob upload requests at a time (configurable with `uploads` or
@@ -294,16 +294,28 @@ started from. When another device's changes arrived after that, an older copy
 adopts the backup, an edit that only adds to it uploads normally, and a divergent
 edit keeps this device's version while the other version is first backed up as a
 separate "(conflicted copy)" chat. Chats restored from a ZIP or left after a
-reset count as having an unknown origin. An open, idle chat follows newer changes
+reset count as having an unknown origin. If two tabs edit the same transcript
+on one device, the save keeps any displaced continuation in a local conflicted
+copy and includes it in the next backup. An open, idle chat follows newer changes
 from other devices. Ordinary file conflicts pick a winner by modification time;
 because those come from different devices' clocks, the losing version is kept
 next to the file as `name (conflicted copy <hash>).ext` and backed up too.
-Merged collection indexes stay marked as changed until uploaded. Remote deletion removes
-unchanged local copies, while pending local edits survive and can upload again.
+Merged collection indexes stay marked as changed until uploaded. The backup
+records workspace file deletions for 90 days, and the file listing reports them
+from the same index snapshot. A file missing from the listing is deleted locally
+only when that deletion is recorded. A file lost without a recorded deletion is
+backed up again from the local copy, so a device offline for longer than 90 days
+restores files deleted in the meantime. If the server does not record deletions,
+sync keeps the local copy and reports it in the backup settings. Pending local
+edits can upload again. Before replacing or deleting a tracked local file, sync
+checks its modification time and, for files tracked by this version, its
+contents against the confirmed backup. Older tracking records have no content
+digest; their modification time is trusted, as before.
 A chat's workspace files (artifacts, their state and revisions) follow the chat:
 they are deleted from the backup only once the chat deletion is confirmed and the
-chat is still deleted there. A cancelled deletion restores them, and local edits
-that recreate a chat another device deleted upload them again. Saving a chat
+chat is still deleted there. Incoming file deletions wait until chat sync
+decides whether to recreate the chat with pending local edits. A cancelled
+deletion restores the files, and a recreated chat uploads them again. Saving a chat
 keeps attachments the last backed-up version still references, and a conflicted
 copy downloads any attachment this device no longer has.
 Pending chat deletions use a separate per-chat local journal so simultaneous
@@ -313,9 +325,10 @@ another device has saved newer work, the deletion is cancelled and its current
 copy is restored on the next pull. Deleted chat logs retain a metadata tombstone
 with an advanced sequence, so offline edits can recreate a chat without reusing
 an older log's sequence numbers. Tombstones contain no transcript data and remain
-until account reset. Online retention waits for reconciliation and skips chats
-whose newer backup could not be downloaded; startup never expires stale local
-snapshots before that check.
+until account reset. Online retention waits for reconciliation and gives newly
+backed-up chats the configured window from their latest backup update. It also
+checks for unsynced native edits, saved drafts, and failed downloads.
+Retention also waits for new or edited workspace files to reach the backup.
 
 When a different account signs in on a browser with an existing local workspace,
 online backup stops rather than deleting the previous account’s data. The local

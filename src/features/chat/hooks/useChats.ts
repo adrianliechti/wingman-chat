@@ -3,6 +3,7 @@ import { getConfig } from "@/shared/config";
 import * as storeSession from "@/shared/lib/storeSession";
 import { reportPersistenceError, usePersistenceQueue } from "@/shared/hooks/usePersistenceQueue";
 import { notify } from "@/shared/lib/notify";
+import { subscribeStorageChanges } from "@/shared/lib/storageChanges";
 import { ChatStore } from "../lib/chatStore";
 import { syncedChatStorage } from "../lib/syncedChatStorage";
 
@@ -15,6 +16,14 @@ export function useChats(selectedId: string | null = null) {
   const selectedChat = useSyncExternalStore(store.subscribe, getSelected, getSelected);
   useEffect(() => {
     void store.initialize().catch((error) => notify.error("Couldn't load saved chats", error));
+    return subscribeStorageChanges((paths) => {
+      const ids = paths.flatMap((path) => {
+        const match = /^chats\/([^/]+)\/chat\.json$/.exec(path);
+        return match ? [match[1]] : [];
+      });
+      if (ids.length)
+        void store.refreshLocal(ids).catch((error) => console.warn("Couldn't refresh saved chats", error));
+    });
   }, [store]);
   useEffect(() => {
     if (!getConfig().store) return;

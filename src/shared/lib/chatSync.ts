@@ -19,6 +19,7 @@ import { SyncProgressTracker, type SyncProgress } from "./syncProgress";
 import { isChatBackupPaused, requireChatBackupReady, BackupPausedError } from "./chatBackupActivity";
 import { BackupBusyError } from "./backupBusy";
 import { BackupMemoryError, withBackupBuffer } from "./backupMemory";
+import { hasUnbackedChatFiles } from "./fileSyncStorage";
 import { CHAT_APPEND_BATCH_SIZE, createChatAppendBatch } from "./chatAppendBatch";
 import {
   isBackupSessionCurrent,
@@ -27,11 +28,14 @@ import {
   WORKSPACE_OWNER_KEY,
 } from "./backupLifecycle";
 import { withPersistenceLock } from "./persistence";
+import { publishPeerStorageChanges } from "./storageChanges";
 import {
+  chatDraftPath,
   chatHistoryPath as historyPath,
   chatRetentionCutoff,
   completeChatIndexRepair,
   encodeHistory,
+  hasStoredChatDraft,
   keepLegacyRecord,
   readChatHistory,
   targetPath,
@@ -47,10 +51,22 @@ import type { Chat } from "@/shared/types/chat";
 import { applyEntries, chunkEntries, decodeLines, diffChat, encodeLines, type LogEntry, replayLog } from "./chatLog";
 import * as api from "./storeClient";
 import { type RootKey, decryptBlob, decryptEvent, encryptBlob, encryptEvent } from "./crypto";
-import { collectChatBlobIds, extractChatBlobs, getChatBlob, restoreChatManifest, type StoredChat } from "./opfs-chat";
+import {
+  collectChatBlobIds,
+  conflictChatId,
+  copyConflictedChat,
+  extractChatBlobs,
+  getChatBlob,
+  isStoredChat,
+  isTranscriptPrefix,
+  restoreChatManifest,
+  STORED_CHAT_VERSION,
+  type StoredChat,
+} from "./opfs-chat";
 import {
   appendBlob,
   deleteDirectory,
+  deleteDirectoryIf,
   deleteFile,
   listDirectories,
   listFiles,
@@ -94,12 +110,19 @@ const deletePath = (userId: string, id: string) => `${deleteDir(userId)}/${encod
 const withDeletionLock = <T>(userId: string, id: string, operation: () => Promise<T>) =>
   withPersistenceLock(`chat-deletion:${encodeURIComponent(userId)}:${encodeURIComponent(id)}`, operation);
 
-async function journalDeletion(userId: string, id: string, expectedSeq: number): Promise<void> {
-  await withDeletionLock(userId, id, async () => {
-    // A new deletion supersedes an earlier cancelled one; its files may go now.
-    await deleteFile(keepPath(userId, id));
-    await writeJson(deletePath(userId, id), { id, token: crypto.randomUUID(), expectedSeq });
-  });
+async function writeDeletion(
+  userId: string,
+  id: string,
+  expectedSeq: number,
+  files = { deleteFile, writeJson },
+): Promise<void> {
+  // A new deletion supersedes an earlier cancelled one; its files may go now.
+  await files.deleteFile(keepPath(userId, id));
+  await files.writeJson(deletePath(userId, id), { id, token: crypto.randomUUID(), expectedSeq });
+}
+
+function journalDeletion(userId: string, id: string, expectedSeq: number): Promise<void> {
+  return withDeletionLock(userId, id, () => writeDeletion(userId, id, expectedSeq));
 }
 
 // Chat workspace files ----------------------------------------------------
@@ -223,13 +246,6 @@ function forgetChatState(state: SyncState, chatId: string): void {
   if (state.entriesSinceCompact) delete state.entriesSinceCompact[chatId];
   if (state.tombstones) delete state.tombstones[chatId];
   if (state.remoteHeads) delete state.remoteHeads[chatId];
-}
-
-function isPrefix(prefix: StoredChat["messages"], messages: StoredChat["messages"]): boolean {
-  return (
-    prefix.length <= messages.length &&
-    prefix.every((message, index) => JSON.stringify(message) === JSON.stringify(messages[index]))
-  );
 }
 
 /** Preserve local snapshots and attachments, but start the next backup from seq 0. */
@@ -473,22 +489,28 @@ export class ChatSync {
         if (baseline && !this.deletions.has(id)) {
           console.warn(`chatSync.pull: chat ${id} missing from backup; re-uploading local copy`);
           await withChatTarget(id, async () => {
-            if (!(await readJson(targetPath(id))))
-              await writeLocalChatSnapshotUnlocked({ ...baseline, baseSeq: -1 }, true);
+            if (await readPendingTarget(id)) return;
+            const staged = await this.stageNativeEditOrSkip(id, baseline);
+            await writeLocalChatSnapshotUnlocked({ ...(staged ?? baseline), baseSeq: -1 }, true);
           });
         }
         await this.applyRemoteDeletionLocked(id);
       });
     }
 
-    // Expiration also applies to an old backup restored on a fresh browser.
+    // A local chat must reach the backup before it can expire. Give newly
+    // backed-up chats the configured retention window from their latest upload.
     const cutoff = chatRetentionCutoff(this.retentionDays);
     if (cutoff) {
-      for (const id of new Set([...this.pendingTargets.keys(), ...this.lastSynced.keys()])) {
-        if (failedIds.has(id)) continue;
-        await this.withChat(id, async () => {
-          await this.deleteChatUnlocked(id, cutoff);
-        });
+      for (const { id, deleted, headSeq, updated } of remote) {
+        if (deleted || failedIds.has(id) || !(Date.parse(updated) < cutoff.getTime())) continue;
+        try {
+          await this.withChat(id, async () => {
+            if (this.headSeq(id) === headSeq) await this.deleteChatUnlocked(id, cutoff);
+          });
+        } catch (error) {
+          console.warn(`chatSync: keeping chat ${id} past retention`, error);
+        }
       }
     }
 
@@ -496,7 +518,11 @@ export class ChatSync {
     const out = this.composeChats();
 
     // Adopting another tab's baseline changes the view even without a download.
-    if (before.size !== this.lastSynced.size || [...before].some(([id, chat]) => this.lastSynced.get(id) !== chat)) {
+    const changed = [...new Set([...before.keys(), ...this.lastSynced.keys()])].filter(
+      (id) => before.get(id) !== this.lastSynced.get(id),
+    );
+    if (changed.length) {
+      publishPeerStorageChanges(changed.map(localChatPath));
       for (const l of this.remoteChangeListeners) l(out);
     }
     // Healthy chats are applied and published above; report the first broken one.
@@ -548,33 +574,46 @@ export class ChatSync {
 
   private async deleteChatUnlocked(chatId: string, retentionCutoff?: Date): Promise<void> {
     const deleted = await withChatTarget(chatId, async () => {
+      const chatPath = `chats/${chatId}`;
       // Native saves do not take the network lock. Recheck their durable target
       // under its own lock before expiring a chat inspected earlier in this pull.
       if (retentionCutoff) {
-        const target = await readPendingTarget(chatId);
-        const versions = [target, this.lastSynced.get(chatId)].filter((stored) => stored != null);
+        const confirmed = this.lastSynced.get(chatId);
         if (
-          !versions.length ||
-          versions.some((stored) => !stored.updated || !(new Date(stored.updated) < retentionCutoff)) ||
+          (await readPendingTarget(chatId)) ||
+          !confirmed?.updated ||
+          !(new Date(confirmed.updated) < retentionCutoff) ||
           isChatBackupPaused(chatId)
         )
           return false;
+        if (await this.stageNativeEdit(chatId, confirmed)) return false;
+        // File saves are independent of the transcript. Check them and commit
+        // the deletion journal under the same tree lock as the removal.
+        const removed = await withDeletionLock(this.userId, chatId, () =>
+          deleteDirectoryIf(chatPath, async (files) => {
+            if ((await hasStoredChatDraft(chatId)) || (await hasUnbackedChatFiles(this.userId, chatId))) return false;
+            await writeDeletion(this.userId, chatId, this.headSeq(chatId), files);
+            return true;
+          }),
+        );
+        if (!removed) return false;
+      } else {
+        await journalDeletion(this.userId, chatId, this.headSeq(chatId));
       }
-      await journalDeletion(this.userId, chatId, this.headSeq(chatId));
       this.pendingTargets.delete(chatId);
       this.lastSynced.delete(chatId);
       forgetChatState(this.state, chatId);
       await saveChatState(this.state, chatId);
       this.setActivity({});
-      await deleteDirectory(`chats/${chatId}`);
+      if (!retentionCutoff) await deleteDirectory(chatPath);
       await removeIndexEntry("chats", chatId);
       await completeChatIndexRepair(chatId);
       return true;
     });
     if (!deleted) return;
-    await withPersistenceLock("collection:drafts", () =>
-      deleteDirectory(`drafts/${encodeURIComponent(`chat-${chatId}`)}`),
-    );
+    if (!retentionCutoff) {
+      await withPersistenceLock("collection:drafts", () => deleteDirectory(chatDraftPath(chatId)));
+    }
     void this.flushPending();
   }
 
@@ -748,22 +787,43 @@ export class ChatSync {
             if (chat) await writeLocalChatSnapshotUnlocked(this.withBase(id, chat), false);
             return;
           }
-          // A save without the outbox (another build, or before backup started) is newer than the backup.
-          const stored = normalizeStoredChat({ ...local, id });
-          if (
-            chat &&
-            (stored.updated ? Date.parse(stored.updated) : 0) > (chat.updated ? Date.parse(chat.updated) : 0)
-          ) {
-            const pending = {
-              ...stored,
-              baseSeq: typeof stored.baseSeq === "number" ? stored.baseSeq : this.headSeq(id),
-            };
-            this.pendingTargets.set(id, pending);
-            await writeLocalChatSnapshotUnlocked(pending, true);
-          }
+          if (chat) await this.stageNativeEditOrSkip(id, chat, local);
         }),
       );
     }
+  }
+
+  /** An unreadable local record holds no edit to upload; sync continues from the confirmed copy. */
+  private async stageNativeEditOrSkip(
+    id: string,
+    confirmed?: StoredChat,
+    knownLocal?: StoredChat | LegacyStoredChat,
+  ): Promise<StoredChat | undefined> {
+    try {
+      return await this.stageNativeEdit(id, confirmed, knownLocal);
+    } catch (error) {
+      console.warn(`chatSync: ignoring unreadable local chat ${id}`, error);
+      return undefined;
+    }
+  }
+
+  /** A save from a build without an outbox can change content without advancing the date. */
+  private async stageNativeEdit(
+    id: string,
+    confirmed?: StoredChat,
+    knownLocal?: StoredChat | LegacyStoredChat,
+  ): Promise<StoredChat | undefined> {
+    const raw = knownLocal ?? (await readJson<StoredChat | LegacyStoredChat>(localChatPath(id)));
+    if (!raw) return undefined;
+    const record = { ...raw, id };
+    const stored = normalizeStoredChat(record);
+    if (!isStoredChat(stored)) throw new Error(`Invalid chat record: ${id}`);
+    if (confirmed && diffChat(confirmed, stored).length === 0) return undefined;
+    if (isLegacyStoredChat(raw) || stored !== record) await keepLegacyRecord(id, raw);
+    const pending = { ...stored, baseSeq: stored.baseSeq ?? this.headSeq(id) };
+    await writeLocalChatSnapshotUnlocked(pending, true);
+    this.pendingTargets.set(id, pending);
+    return pending;
   }
 
   /** Adopt chats another tab created and forget ones it deleted. */
@@ -955,8 +1015,8 @@ export class ChatSync {
     const baseline = this.lastSynced.get(chatId) ?? null;
     const base = target.baseSeq ?? 0;
     if (!baseline || base >= (this.state.remoteHeads?.[chatId] ?? 0)) return diffChat(baseline, target);
-    if (!isPrefix(baseline.messages, target.messages)) {
-      if (isPrefix(target.messages, baseline.messages)) {
+    if (!isTranscriptPrefix(baseline.messages, target.messages)) {
+      if (isTranscriptPrefix(target.messages, baseline.messages)) {
         await this.adoptBaseline(chatId, target, baseline);
         return [];
       }
@@ -997,18 +1057,10 @@ export class ChatSync {
    * derives from the replaced head, so a retry reuses the same copy.
    */
   private async forkConflict(chatId: string, baseline: StoredChat): Promise<void> {
-    const digest = await crypto.subtle.digest("SHA-256", enc.encode(`${chatId}:${this.headSeq(chatId)}`));
-    const id = `conflict-${Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("")}`;
-    const { baseSeq: _base, resume: _resume, customIndex: _index, ...rest } = baseline;
-    const name = baseline.customTitle || baseline.title || "Untitled chat";
-    const copy: StoredChat = { ...rest, id, customTitle: `${name} (conflicted copy)` };
+    const id = await conflictChatId(`${chatId}:${this.headSeq(chatId)}`);
     // A retry must not overwrite edits already made to the copy.
     if (!(await fileExists(localChatPath(id)))) {
-      for (const blobId of collectChatBlobIds(baseline)) {
-        const blob = await getChatBlob(chatId, blobId);
-        if (blob) await writeBlob(`chats/${id}/blobs/${blobId}.bin`, blob);
-        else await this.downloadBlob(id, blobId);
-      }
+      const copy = await copyConflictedChat(baseline, id, (blobId) => this.downloadBlob(id, blobId));
       await writeLocalChatSnapshot(copy, true);
     }
     this.viewChanged = true;
@@ -1195,16 +1247,26 @@ export class ChatSync {
     await withDeletionLock(this.userId, chatId, async () => {
       if (await readJson(deletePath(this.userId, chatId))) return;
       await withChatTarget(chatId, async () => {
-        const target = await readPendingTarget(chatId);
+        let target =
+          (await readPendingTarget(chatId)) ?? (await this.stageNativeEditOrSkip(chatId, this.lastSynced.get(chatId)));
+        if (!target) {
+          const removed = await deleteDirectoryIf(
+            `chats/${chatId}`,
+            async () => !(await hasUnbackedChatFiles(this.userId, chatId)),
+          );
+          if (!removed) {
+            target = await this.recoverableRecord(chatId);
+            await writeLocalChatSnapshotUnlocked(target, true);
+          }
+        }
         if (target) {
-          // The pending edit recreates the chat; its workspace files go with it.
+          // A pending transcript or workspace edit recreates the chat.
           await writeJson(keepPath(this.userId, chatId), keepMarker(chatId, "reupload"));
           this.pendingTargets.set(chatId, target);
           await deleteFile(historyPath(chatId));
         } else {
           // The chat is gone everywhere; an earlier marker must not revive its files.
           await deleteFile(keepPath(this.userId, chatId));
-          await deleteDirectory(`chats/${chatId}`);
           await removeIndexEntry("chats", chatId);
           await completeChatIndexRepair(chatId);
           this.pendingTargets.delete(chatId);
@@ -1215,6 +1277,26 @@ export class ChatSync {
         await saveChatState(this.state, chatId);
       });
     });
+  }
+
+  /** A chat record that keeps unbacked workspace files reachable. */
+  private async recoverableRecord(chatId: string): Promise<StoredChat> {
+    const raw = await readJson<StoredChat | LegacyStoredChat>(localChatPath(chatId)).catch(() => undefined);
+    const local = raw && normalizeStoredChat({ ...raw, id: chatId });
+    if (local && isStoredChat(local)) return local;
+    if (raw) await keepLegacyRecord(chatId, raw);
+    const now = new Date().toISOString();
+    return (
+      this.lastSynced.get(chatId) ?? {
+        version: STORED_CHAT_VERSION,
+        id: chatId,
+        created: now,
+        updated: now,
+        model: null,
+        customTitle: "Recovered documents",
+        messages: [],
+      }
+    );
   }
 
   /** Pull events up to expectedHead and apply them. Returns whether anything changed. */
@@ -1244,7 +1326,8 @@ export class ChatSync {
       }
 
       let head = this.headSeq(chatId);
-      let baseline = this.lastSynced.get(chatId) ?? null;
+      const previous = this.lastSynced.get(chatId);
+      let baseline = previous ?? null;
 
       const appendedText: string[] = [];
       let logWasReset = false;
@@ -1293,17 +1376,18 @@ export class ChatSync {
       // Pending edits made before these events no longer describe the latest chat.
       const checkpoint = encodeHistory([], { head, count: entryCount, remote: head });
       const text = new Blob([enc.encode(appendedText.join("") + checkpoint)]);
-      if (logWasReset) await writeBlob(historyPath(chatId), text);
-      else await appendBlob(historyPath(chatId), text);
-
-      (this.state.entriesSinceCompact ??= {})[chatId] = entryCount;
-      (this.state.remoteHeads ??= {})[chatId] = head;
-      if (baseline) this.lastSynced.set(chatId, baseline);
-      else this.lastSynced.delete(chatId);
-      this.state.heads[chatId] = head;
-      if (this.state.tombstones) delete this.state.tombstones[chatId];
       await withChatTarget(chatId, async () => {
-        if (baseline && !(await readJson(targetPath(chatId)))) {
+        const pending = (await readPendingTarget(chatId)) ?? (await this.stageNativeEditOrSkip(chatId, previous));
+        if (logWasReset) await writeBlob(historyPath(chatId), text);
+        else await appendBlob(historyPath(chatId), text);
+        (this.state.entriesSinceCompact ??= {})[chatId] = entryCount;
+        (this.state.remoteHeads ??= {})[chatId] = head;
+        if (baseline) this.lastSynced.set(chatId, baseline);
+        else this.lastSynced.delete(chatId);
+        this.state.heads[chatId] = head;
+        if (this.state.tombstones) delete this.state.tombstones[chatId];
+        if (pending) this.pendingTargets.set(chatId, pending);
+        else if (baseline) {
           await writeLocalChatSnapshotUnlocked({ ...baseline, baseSeq: head }, false);
         }
       });

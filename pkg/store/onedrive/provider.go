@@ -40,6 +40,9 @@ type Provider struct {
 	cleanup sync.WaitGroup
 
 	indexLoads chan struct{}
+	// OneDrive can accept two concurrent writes with the same If-Match ETag.
+	commits   sync.Map
+	leaseWait time.Duration
 }
 
 func New() *Provider {
@@ -47,6 +50,7 @@ func New() *Provider {
 		client: http.DefaultClient, base: graph.GraphURL, fragment: uploadFragment,
 		sweepInterval: orphanSweepInterval, sweeps: map[string]time.Time{},
 		indexLoads: make(chan struct{}, indexLoadConcurrency),
+		leaseWait:  30 * time.Second,
 	}
 }
 

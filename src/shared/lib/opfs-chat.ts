@@ -308,6 +308,34 @@ export function collectChatBlobIds(chat: Pick<StoredChat, "messages">): string[]
   return [...new Set(ids)];
 }
 
+export function isTranscriptPrefix(prefix: Chat["messages"], messages: Chat["messages"]): boolean {
+  return (
+    prefix.length <= messages.length &&
+    prefix.every((message, index) => JSON.stringify(message) === JSON.stringify(messages[index]))
+  );
+}
+
+export async function conflictChatId(key: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  return `conflict-${Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Copy the attachments before exposing a conflicting transcript under a new ID. */
+export async function copyConflictedChat(
+  source: StoredChat,
+  id: string,
+  download?: (blobId: string) => Promise<boolean>,
+): Promise<StoredChat> {
+  for (const blobId of collectChatBlobIds(source)) {
+    const blob = await getChatBlob(source.id, blobId);
+    if (blob) await writeBlob(`chats/${id}/blobs/${blobId}.bin`, blob);
+    else await download?.(blobId);
+  }
+  const { baseSeq: _base, resume: _resume, customIndex: _index, ...rest } = source;
+  const name = source.customTitle || source.title || "Untitled chat";
+  return { ...rest, id, customTitle: `${name} (conflicted copy)` };
+}
+
 /** Retain the original record's attachments until its conversion can be discarded. */
 export async function deleteUnreferencedChatBlobs(
   chat: StoredChat,

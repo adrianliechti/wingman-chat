@@ -11,6 +11,7 @@ import { createAttachmentLoader } from "./chatAttachments";
 import { generateStoreKey } from "@/shared/lib/test-support/storeKey";
 import { encodeHistory, readLocalChat, readPendingTarget } from "@/shared/lib/localChats";
 import { diffChat } from "@/shared/lib/chatLog";
+import { ChatStore } from "./chatStore";
 
 vi.mock("@/shared/lib/storeClient", () => ({
   listChats: vi.fn(),
@@ -596,3 +597,61 @@ it.each([false, true])(
     expect(await opfs.listFiles("_sync/chat-index")).toEqual([]);
   },
 );
+
+it.each([false, true])("keeps both continuations from two stale tabs with backup configured %s", async (backup) => {
+  config.store = backup;
+  if (backup) activateBackup();
+  const shared = userMessage("Shared prompt");
+  const original = { ...chat(), messages: [shared] };
+  await storeChat(original);
+  const firstQueue = new PersistenceQueue(vi.fn(), 60_000);
+  const secondQueue = new PersistenceQueue(vi.fn(), 60_000);
+  try {
+    const first = new ChatStore(firstQueue);
+    const second = new ChatStore(secondQueue);
+    await Promise.all([first.loadChat(original.id), second.loadChat(original.id)]);
+    first.updateChat(original.id, (current) => ({
+      messages: [...current.messages, userMessage([text("First tab's work"), image()])],
+    }));
+    second.updateChat(original.id, (current) => ({
+      messages: [...current.messages, userMessage("Second tab's work")],
+    }));
+    await firstQueue.flush();
+    await secondQueue.flush();
+
+    const summaries = await loadChatIndex();
+    expect(summaries).toHaveLength(2);
+    const saved = await loadChat(original.id, false);
+    expect(JSON.stringify(saved?.messages)).toContain("Second tab's work");
+    const copy = summaries.find(({ id }) => id !== original.id)!;
+    expect(copy.customTitle).toContain("(conflicted copy)");
+    const copied = (await loadChat(copy.id, false))!;
+    expect(JSON.stringify(copied.messages)).toContain("First tab's work");
+    const [blobId] = opfs.collectChatBlobIds(copied);
+    expect(await (await opfs.getChatBlob(copy.id, blobId))?.text()).toBe("abc");
+    if (backup) expect(await readPendingTarget(copy.id)).toBeDefined();
+  } finally {
+    await Promise.all([firstQueue.stop(), secondQueue.stop()]);
+  }
+});
+
+it("keeps a single chat when its own tab replaces an attachment-bearing response", async () => {
+  const original = { ...chat(), messages: [userMessage("Shared prompt")] };
+  await storeChat(original);
+  const queue = new PersistenceQueue(vi.fn(), 60_000);
+  try {
+    const store = new ChatStore(queue);
+    await store.loadChat(original.id);
+    store.updateChat(original.id, (current) => ({ messages: [...current.messages, assistantMessage([image()])] }));
+    await queue.flush();
+    store.updateChat(original.id, () => ({
+      messages: [...original.messages, assistantMessage("Replacement response")],
+    }));
+    await queue.flush();
+
+    expect((await loadChatIndex()).map(({ id }) => id)).toEqual([original.id]);
+    expect(JSON.stringify((await loadChat(original.id, false))?.messages)).toContain("Replacement response");
+  } finally {
+    await queue.stop();
+  }
+});

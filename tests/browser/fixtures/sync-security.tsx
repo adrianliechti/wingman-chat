@@ -5,9 +5,12 @@ import { forgetBackup } from "../../../src/shared/lib/rememberedBackup";
 import { initSession } from "../../../src/shared/lib/storeSession";
 import { loadConfig } from "../../../src/shared/config";
 import { clearAll, deleteDirectory, deleteFile, readText, writeText } from "../../../src/shared/lib/opfs-core";
+import { loadAgents, removeAgent, storeAgent } from "../../../src/features/agent/lib/agentStorage";
+import type { Agent } from "../../../src/features/agent/types/agent";
 import { syncedChatStorage } from "../../../src/features/chat/lib/syncedChatStorage";
 import { readLocalChat } from "../../../src/shared/lib/localChats";
 import { mediaFromDataUrl, text, userMessage } from "../../../src/shared/lib/messages";
+import type { Chat } from "../../../src/shared/types/chat";
 import "../../../src/index.css";
 
 declare global {
@@ -18,10 +21,13 @@ declare global {
       read(path: string): Promise<string | undefined>;
       clear(): Promise<void>;
       sessionStatus(): Promise<string>;
-      saveChat(text: string, id?: string): Promise<void>;
-      appendChat(text: string, attachment: string): Promise<void>;
-      readChat(id?: string): Promise<unknown>;
+      saveChat(text: string, id?: string, options?: { updated?: string; customTitle?: string }): Promise<void>;
+      appendChat(text: string, attachment: string, id?: string): Promise<void>;
+      readChat(id?: string): Promise<Chat | undefined>;
       removeChat(id: string): Promise<void>;
+      saveAgent(agent: Agent): Promise<void>;
+      readAgents(): Promise<Agent[]>;
+      removeAgent(id: string): Promise<void>;
       removeFile(path: string): Promise<void>;
       removeDirectory(path: string): Promise<void>;
     };
@@ -33,17 +39,18 @@ window.syncSecurityE2E = {
   read: readText,
   clear: clearAll,
   sessionStatus: async () => (await initSession()).status,
-  saveChat: (text, id = "reset-chat") =>
+  saveChat: (text, id = "reset-chat", options) =>
     syncedChatStorage.store({
       id,
-      created: new Date("2026-01-01"),
-      updated: new Date(),
+      customTitle: options?.customTitle,
+      created: new Date(options?.updated ?? "2026-01-01"),
+      updated: options?.updated ? new Date(options.updated) : new Date(),
       model: null,
       messages: [userMessage(text)],
     }),
   readChat: (id = "reset-chat") => readLocalChat(id, false),
-  appendChat: async (message, attachment) => {
-    const chat = await readLocalChat("reset-chat");
+  appendChat: async (message, attachment, id = "reset-chat") => {
+    const chat = await readLocalChat(id);
     if (!chat) throw new Error("Expected an existing backup chat");
     await syncedChatStorage.store({
       ...chat,
@@ -52,6 +59,9 @@ window.syncSecurityE2E = {
     });
   },
   removeChat: syncedChatStorage.remove,
+  saveAgent: storeAgent,
+  readAgents: loadAgents,
+  removeAgent,
   removeFile: deleteFile,
   removeDirectory: deleteDirectory,
 };

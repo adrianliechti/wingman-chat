@@ -60,6 +60,7 @@ for (const existingChat of [false, true]) {
         page,
       }) => {
         await open(page, existingChat ? "?seed" : "");
+        if (existingChat) await expect(page.locator('[data-role="user"]').getByText("Question 119")).toBeVisible();
         const input = page.getByRole("textbox", { name: "Chat message input" });
         await expect(input).toBeEnabled();
         const pasted = "Page heading\r\nA paragraph copied from a webpage.\rAnother paragraph.\n".repeat(repeats);

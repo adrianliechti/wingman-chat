@@ -29,7 +29,16 @@ func (h *Handler) handleHeadBlob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
-	files, err := h.store.ListFiles(r.Context())
+	var files []store.FileMeta
+	var deleted []string
+	var err error
+	lister, ok := h.store.(store.DeletedFileLister)
+	withDeleted := ok && r.URL.Query().Has("deleted")
+	if withDeleted {
+		files, deleted, err = lister.ListFilesWithDeleted(r.Context())
+	} else {
+		files, err = h.store.ListFiles(r.Context())
+	}
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -38,7 +47,18 @@ func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		files = []store.FileMeta{}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(files)
+	w.Header().Set("Cache-Control", "no-store")
+	if !withDeleted {
+		json.NewEncoder(w).Encode(files)
+		return
+	}
+	if deleted == nil {
+		deleted = []string{}
+	}
+	json.NewEncoder(w).Encode(struct {
+		Files   []store.FileMeta `json:"files"`
+		Deleted []string         `json:"deleted"`
+	}{files, deleted})
 }
 
 // Files use ETags for conflict resolution; content-addressed blobs are immutable

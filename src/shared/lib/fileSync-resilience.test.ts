@@ -10,6 +10,7 @@ import { generateStoreKey } from "./test-support/storeKey";
 vi.mock("./storeClient", async (original) => ({
   ServerError: (await original<typeof import("./storeClient")>()).ServerError,
   listFiles: vi.fn(),
+  listFileStates: vi.fn(async () => ({ files: await (await import("./storeClient")).listFiles() })),
   getFile: vi.fn(),
   putFile: vi.fn(),
   putFiles: vi.fn(),

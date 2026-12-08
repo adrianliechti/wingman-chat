@@ -24,6 +24,13 @@ export const withChatTarget = <T>(chatId: string, operation: () => Promise<T>) =
   withPersistenceLock(`chat-target:${encodeURIComponent(chatId)}`, operation);
 /** The native local snapshot is kept in both local-only and online modes. */
 export const localChatPath = (chatId: string) => `chats/${chatId}/chat.json`;
+export const chatDraftPath = (chatId: string) => `drafts/${encodeURIComponent(`chat-${chatId}`)}`;
+
+/** Draft records from older builds can still contain unsent work. */
+export async function hasStoredChatDraft(chatId: string): Promise<boolean> {
+  const path = chatDraftPath(chatId);
+  return (await listFiles(path)).length > 0 || (await listFiles(`${path}/files`)).length > 0;
+}
 /** The pre-migration record, retained with its attachments so a lossy migration can be redone. */
 export const legacyChatPath = (id: string) => `chats/${id}/chat.legacy.json`;
 
@@ -115,10 +122,14 @@ export async function hasLocalChat(): Promise<boolean> {
 export function writeLocalChatSnapshot(stored: StoredChat, pending: boolean): Promise<void> {
   return withChatTarget(stored.id, async () => {
     if (pending) return writeLocalChatSnapshotUnlocked(stored, true);
-    // Without an outbox this is the same commit as before backups; skip the repair marker.
-    await writeJson(localChatPath(stored.id), stored);
-    await storeChatIndexEntry(stored);
+    await writeNativeChatSnapshotUnlocked(stored);
   });
+}
+
+export async function writeNativeChatSnapshotUnlocked(stored: StoredChat): Promise<void> {
+  // Without an outbox this is the same commit as before backups; skip the repair marker.
+  await writeJson(localChatPath(stored.id), stored);
+  await storeChatIndexEntry(stored);
 }
 
 export function writeLocalChatSnapshotUnlocked(stored: StoredChat, pending: boolean): Promise<void> {

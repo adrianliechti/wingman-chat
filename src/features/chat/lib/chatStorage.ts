@@ -1,15 +1,20 @@
 import { stashPendingDeletion } from "@/shared/lib/chatSync";
 import {
+  chatDraftPath,
   chatRetentionCutoff,
   completeChatIndexRepair,
+  hasStoredChatDraft,
   isBackupActivated,
   keepLegacyRecord,
   legacyChatPath,
+  localChatPath,
   pendingChatIndexRepairs,
   readChatHistory,
   readLocalChat,
+  targetPath,
   withChatTarget,
-  writeLocalChatSnapshot,
+  writeLocalChatSnapshotUnlocked,
+  writeNativeChatSnapshotUnlocked,
 } from "@/shared/lib/localChats";
 import { getConfig } from "@/shared/config";
 import {
@@ -20,6 +25,7 @@ import {
 } from "@/shared/lib/chatMigration";
 import * as opfs from "@/shared/lib/opfs";
 import { withPersistenceLock } from "@/shared/lib/persistence";
+import { publishPeerStorageChanges, publishStorageChanges } from "@/shared/lib/storageChanges";
 import type { Chat, ChatEntry } from "@/shared/types/chat";
 
 export function chatEntry(chat: ChatEntry): ChatEntry {
@@ -28,26 +34,68 @@ export function chatEntry(chat: ChatEntry): ChatEntry {
 }
 
 export async function storeChat(chat: Chat): Promise<void> {
-  await withPersistenceLock("collection:chats", async () => {
-    const stored = await opfs.extractChatBlobs(chat);
-    // Commit the shared pending target first so interrupted native writes
-    // remain recoverable locally and when online sync resumes.
-    const pending = Boolean(getConfig().store) && (await isBackupActivated());
-    await writeLocalChatSnapshot(stored, pending);
-    // Cleanup follows the durable commit. An unreadable recovery record must
-    // leave all blobs intact; cleanup failure is not a failed save.
-    try {
-      const legacy = await opfs.readJson<unknown>(legacyChatPath(chat.id));
-      // The confirmed backup version may reference attachments this edit
-      // dropped; a conflicted copy or adopted baseline still needs them.
-      await opfs.deleteUnreferencedChatBlobs(stored, collectLegacyChatBlobIds(legacy), async () => {
-        const synced = (await readChatHistory(chat.id))?.chat;
-        return synced ? opfs.collectChatBlobIds(synced) : [];
-      });
-    } catch (error) {
-      console.warn("Chat blob cleanup failed:", error);
-    }
-  });
+  await withPersistenceLock("collection:chats", () =>
+    withChatTarget(chat.id, async () => writeChat(await opfs.extractChatBlobs(chat))),
+  );
+  publishPeerStorageChanges([localChatPath(chat.id)]);
+}
+
+export type StoredChatEdit = (chat: Chat, onTranscriptEdit?: (base: Chat["messages"]) => void) => Chat;
+
+export async function updateStoredChat(id: string, edit: StoredChatEdit): Promise<Chat | undefined> {
+  let copyId: string | undefined;
+  const saved = await withPersistenceLock("collection:chats", () =>
+    withChatTarget(id, async () => {
+      const current = await loadChat(id, false);
+      if (!current) return undefined;
+      let base: Chat["messages"] | undefined;
+      const next = edit(current, (messages) => (base ??= messages));
+      const stored = await opfs.extractChatBlobs(next);
+      if (
+        base &&
+        !opfs.isTranscriptPrefix(current.messages, base) &&
+        !opfs.isTranscriptPrefix(current.messages, stored.messages)
+      ) {
+        // In-memory transcripts can carry data URLs for attachments already stored as blob references.
+        const viewed = await opfs.extractChatBlobs({ ...current, messages: base });
+        if (!opfs.isTranscriptPrefix(current.messages, viewed.messages)) {
+          const previous = await opfs.extractChatBlobs(current);
+          const conflictId = await opfs.conflictChatId(JSON.stringify(["local", id, previous.messages]));
+          await withChatTarget(conflictId, async () => {
+            if (!(await opfs.fileExists(localChatPath(conflictId)))) {
+              await writeChat(await opfs.copyConflictedChat(previous, conflictId));
+            }
+          });
+          copyId = conflictId;
+          stored.baseSeq = next.baseSeq = current.baseSeq;
+        }
+      }
+      await writeChat(stored);
+      return next;
+    }),
+  );
+  if (saved) publishPeerStorageChanges([localChatPath(id)]);
+  if (copyId) publishStorageChanges([localChatPath(copyId)]);
+  return saved;
+}
+
+async function writeChat(stored: opfs.StoredChat): Promise<void> {
+  // Commit the shared pending target first so interrupted native writes
+  // remain recoverable locally and when online sync resumes.
+  const pending = getConfig().store && ((await isBackupActivated()) || (await opfs.fileExists(targetPath(stored.id))));
+  if (pending) await writeLocalChatSnapshotUnlocked(stored, true);
+  else await writeNativeChatSnapshotUnlocked(stored);
+  // The confirmed backup version may reference attachments this edit
+  // dropped; a conflicted copy or adopted baseline still needs them.
+  try {
+    const legacy = await opfs.readJson<unknown>(legacyChatPath(stored.id));
+    await opfs.deleteUnreferencedChatBlobs(stored, collectLegacyChatBlobIds(legacy), async () => {
+      const synced = (await readChatHistory(stored.id))?.chat;
+      return synced ? opfs.collectChatBlobIds(synced) : [];
+    });
+  } catch (error) {
+    console.warn("Chat blob cleanup failed:", error);
+  }
 }
 
 async function removeChatFiles(id: string): Promise<void> {
@@ -56,13 +104,12 @@ async function removeChatFiles(id: string): Promise<void> {
   await opfs.deleteFile(`chats/${id}.json`);
   await opfs.removeIndexEntry("chats", id);
   await completeChatIndexRepair(id);
-  await withPersistenceLock("collection:drafts", () =>
-    opfs.deleteDirectory(`drafts/${encodeURIComponent(`chat-${id}`)}`),
-  );
+  await withPersistenceLock("collection:drafts", () => opfs.deleteDirectory(chatDraftPath(id)));
 }
 
-export function removeChat(id: string): Promise<void> {
-  return withPersistenceLock("collection:chats", () => removeChatFiles(id));
+export async function removeChat(id: string): Promise<void> {
+  await withPersistenceLock("collection:chats", () => removeChatFiles(id));
+  publishPeerStorageChanges([localChatPath(id)]);
 }
 
 export { legacyChatPath };
@@ -136,7 +183,7 @@ export async function loadChatIndex(): Promise<ChatEntry[]> {
         try {
           const chat = await loadChat(entry.id, false);
           if (!chat) continue;
-          if (chat.updated && chat.updated < cutoff) {
+          if (chat.updated && chat.updated < cutoff && !(await hasStoredChatDraft(entry.id))) {
             await removeChatFiles(entry.id);
             continue;
           }

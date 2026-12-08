@@ -16,7 +16,7 @@ import {
 } from "./helpers/backup-client";
 
 test.use({ actionTimeout: 30_000 });
-test.setTimeout(90_000);
+test.setTimeout(process.env.BACKUP_LIVE_URL ? 600_000 : 90_000);
 
 test("backup and restore chats and files on a fresh device", async ({ page, context, backupServer }) => {
   const { user } = await connect(context, backupServer);

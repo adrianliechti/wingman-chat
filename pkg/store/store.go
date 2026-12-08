@@ -28,6 +28,12 @@ type FileMeta struct {
 	Size    int64     `json:"size"`
 }
 
+// DeletedFileLister reports file IDs whose deletion the backup still records,
+// from the same snapshot as the listing.
+type DeletedFileLister interface {
+	ListFilesWithDeleted(ctx context.Context) ([]FileMeta, []string, error)
+}
+
 // AppendResult is returned by AppendEventStream.
 //
 // NewSeq is the seq assigned to the last accepted frame; if all input
@@ -218,14 +224,14 @@ const MaxAppendBytes = 64 << 20 // 64 MiB
 // Chat batches bound the total buffered ciphertext and the number of logs.
 const (
 	MaxChatBatchBytes = 16 << 20
-	MaxChatBatchChats = 8
+	MaxChatBatchChats = 32
 )
 
 // MaxBatchBytes caps one PutFiles request body; MaxBatchFiles caps the
 // entries of a PutFiles or DeleteFiles request.
 const (
 	MaxBatchBytes = 64 << 20 // 64 MiB
-	MaxBatchFiles = 100
+	MaxBatchFiles = 250
 )
 
 // PreservesIdentity prevents a keystore update from orphaning existing

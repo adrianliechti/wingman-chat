@@ -450,7 +450,7 @@ test("reset waits for a peer upload's local writes and fences the stale tab afte
   await page.getByRole("button", { name: "Delete online backup and reset", exact: true }).click();
   await expect
     .poll(() =>
-      page.evaluate(async () =>
+      peer.evaluate(async () =>
         (await navigator.locks.query()).pending?.some(
           (lock) => lock.name === "wingman:backup-reset" && lock.mode === "exclusive",
         ),

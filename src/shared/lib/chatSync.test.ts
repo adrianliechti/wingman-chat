@@ -22,6 +22,7 @@ import { encodeHistory, readChatHistory } from "./localChats";
 import type { Chat } from "@/shared/types/chat";
 import { exportFolderAsZip } from "./opfs-zip";
 import { generateStoreKey } from "./test-support/storeKey";
+import { fileDigest } from "./fileSyncStorage";
 
 vi.mock("./storeClient", async (original) => ({
   ServerError: (await original<typeof import("./storeClient")>()).ServerError,
@@ -250,7 +251,7 @@ it("retries only the chat whose batch append conflicted", async () => {
   });
 });
 
-it("expires an incoming old backup without reviving its chat or draft", async () => {
+it("expires an incoming old backup without reviving its chat", async () => {
   const dek = await generateStoreKey();
   const old = { ...chat(), updated: new Date("2000-01-01") };
   const frame = await encryptEvent(
@@ -264,12 +265,66 @@ it("expires an incoming old backup without reviving its chat or draft", async ()
   );
   vi.mocked(api.listChats).mockResolvedValue([{ id: old.id, headSeq: 1, updated: "2000-01-01" }]);
   vi.mocked(api.readEvents).mockResolvedValue([{ seq: 1, id: "event", frame }]);
-  await writeJson("drafts/chat-chat/draft.json", { content: "old draft" });
   const sync = await ChatSync.create({ userId: "user", accountId: "user", dek, retentionDays: 1 });
   expect(await sync.pull()).toEqual([]);
   expect(await readLocalChat(old.id, false)).toBeUndefined();
-  expect(await readJson("drafts/chat-chat/draft.json")).toBeUndefined();
   await vi.waitFor(() => expect(api.deleteChat).toHaveBeenCalledWith(old.id, 1));
+});
+
+it("preserves and backs up a native edit made without an outbox before retention", async () => {
+  const dek = await generateStoreKey();
+  const old = { ...chat(), updated: new Date("2000-01-01") };
+  const frame = await encryptEvent(dek, { body: diffChat(null, await extractChatBlobs(old)) }, "user", old.id, 1);
+  vi.mocked(api.listChats).mockResolvedValue([{ id: old.id, headSeq: 1, updated: "2000-01-01" }]);
+  vi.mocked(api.readEvents).mockResolvedValue([{ seq: 1, id: "old", frame }]);
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek, retentionDays: 1 });
+  await (await ChatSync.create({ userId: "user", accountId: "user", dek })).pull();
+  // Metadata-only native changes can preserve the chat's original updated date.
+  const edited = { ...old, title: "New native edit" };
+  await writeJson("chats/chat/chat.json", await extractChatBlobs(edited));
+
+  expect(await sync.pull()).toMatchObject([{ title: edited.title }]);
+  expect(api.deleteChat).not.toHaveBeenCalled();
+  await sync.flushPending();
+  expect((await readChatHistory(old.id))?.chat).toMatchObject({ title: edited.title });
+});
+
+it.each(["update", "deletion", "omission"])("keeps a native edit while handling a remote %s", async (change) => {
+  const dek = await generateStoreKey();
+  const first = await extractChatBlobs(chat());
+  const frame = await encryptEvent(dek, { body: diffChat(null, first) }, "user", first.id, 1);
+  vi.mocked(api.listChats).mockResolvedValue([{ id: first.id, headSeq: 1, updated: "2026-01-02" }]);
+  vi.mocked(api.readEvents).mockResolvedValue([{ seq: 1, id: "first", frame }]);
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek });
+  await sync.pull();
+  const native = { ...first, title: "Native edit made without an outbox" };
+  await writeJson("chats/chat/chat.json", native);
+  vi.mocked(api.listChats).mockResolvedValue(
+    change === "omission" ? [] : [{ id: first.id, headSeq: 2, updated: "2026-01-03", deleted: change === "deletion" }],
+  );
+  if (change === "update") {
+    const remote = { ...first, title: "Remote edit" };
+    const frame = await encryptEvent(dek, { body: diffChat(first, remote) }, "user", first.id, 2);
+    vi.mocked(api.readEvents).mockResolvedValue([{ seq: 2, id: "second", frame }]);
+  }
+
+  expect(await sync.pull()).toMatchObject([{ title: native.title }]);
+  expect(await readJson("chats/chat/target.json")).toMatchObject({ title: native.title });
+});
+
+it("retention preserves a draft whose attachment exists only on this device", async () => {
+  const dek = await generateStoreKey();
+  const old = { ...chat(), updated: new Date("2000-01-01") };
+  const frame = await encryptEvent(dek, { body: diffChat(null, await extractChatBlobs(old)) }, "user", old.id, 1);
+  vi.mocked(api.listChats).mockResolvedValue([{ id: old.id, headSeq: 1, updated: "2000-01-01" }]);
+  vi.mocked(api.readEvents).mockResolvedValue([{ seq: 1, id: "old", frame }]);
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek, retentionDays: 1 });
+  const attachment = "drafts/chat-chat/files/local.csv";
+  await writeText(attachment, "unique unsent file");
+
+  expect(await sync.pull()).toMatchObject([{ id: old.id }]);
+  expect(await readText(attachment)).toBe("unique unsent file");
+  expect(api.deleteChat).not.toHaveBeenCalled();
 });
 
 it("preserves an expired local baseline when its newer remote version cannot be downloaded", async () => {
@@ -303,6 +358,66 @@ it("does not expire a newer confirmed version hidden by an older pending target"
   await sync.pull();
   expect(await readLocalChat("chat", false)).toBeDefined();
   expect(api.deleteChat).not.toHaveBeenCalled();
+});
+
+it("keeps an unsynced edit even when both saved dates are past the retention cutoff", async () => {
+  const dek = await generateStoreKey();
+  const old = { ...chat(), updated: new Date("2000-01-01") };
+  const frame = await encryptEvent(dek, { body: diffChat(null, await extractChatBlobs(old)) }, "user", old.id, 1);
+  vi.mocked(api.listChats).mockResolvedValue([{ id: old.id, headSeq: 1, updated: "2000-01-01" }]);
+  vi.mocked(api.readEvents).mockResolvedValue([{ seq: 1, id: "old", frame }]);
+  await (await ChatSync.create({ userId: "user", accountId: "user", dek })).pull();
+  await stashPendingTarget({ ...old, title: "Edited offline without changing the chat date" });
+
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek, retentionDays: 30 });
+  expect(await sync.pull()).toMatchObject([{ id: old.id, title: "Edited offline without changing the chat date" }]);
+  expect(await readJson(`chats/${old.id}/target.json`)).toMatchObject({
+    title: "Edited offline without changing the chat date",
+  });
+  expect(api.deleteChat).not.toHaveBeenCalled();
+});
+
+it.each(["new", "edited"])("defers chat retention while a %s workspace file is unbacked", async (change) => {
+  memory.tickMtimes = true;
+  const dek = await generateStoreKey();
+  const old = { ...chat(), updated: new Date("2000-01-01") };
+  const frame = await encryptEvent(dek, { body: diffChat(null, await extractChatBlobs(old)) }, "user", old.id, 1);
+  vi.mocked(api.listChats).mockResolvedValue([{ id: old.id, headSeq: 1, updated: "2000-01-01" }]);
+  vi.mocked(api.readEvents).mockResolvedValue([{ seq: 1, id: "old", frame }]);
+  const device = { userId: "user", accountId: "user", dek };
+  await (await ChatSync.create(device)).pull();
+  const artifact = "chats/chat/artifacts/notes.txt";
+  const confirmFile = async () => {
+    const snapshot = (await opfs.readBlob(artifact))!;
+    await writeJson("_sync/files.json", {
+      userId: "user",
+      entries: {
+        [artifact]: { id: "notes", etag: "etag", mtime: snapshot.lastModified, digest: await fileDigest(snapshot) },
+      },
+    });
+  };
+
+  if (change === "edited") {
+    await writeText(artifact, "Previously backed-up notes");
+    await confirmFile();
+  }
+  await writeText(artifact, "Only local copy of these notes");
+
+  const sync = await ChatSync.create({ ...device, retentionDays: 30 });
+  expect(await sync.pull()).toMatchObject([{ id: old.id }]);
+  expect(await readText(artifact)).toBe("Only local copy of these notes");
+  expect(await readJson("_sync/deletes/u-user/chat.json")).toBeUndefined();
+  expect(api.deleteChat).not.toHaveBeenCalled();
+
+  await confirmFile();
+  memory.beforeWrite = async (path) => {
+    if (path === "_sync/deletes/u-user/chat.json") {
+      expect(await readText(artifact)).toBe("Only local copy of these notes");
+    }
+  };
+  expect(await sync.pull()).toEqual([]);
+  expect(await readText(artifact)).toBeUndefined();
+  await vi.waitFor(() => expect(api.deleteChat).toHaveBeenCalledWith(old.id, 1));
 });
 
 it("cancels a stale offline deletion and restores the other device's newer work", async () => {
@@ -785,16 +900,53 @@ it("preserves offline edits and attachments when another device deletes the serv
   });
 });
 
-it("applies remote deletion to an unchanged local chat without resurrecting it", async () => {
+it("applies remote deletion to an unchanged local chat and its backed-up artifact", async () => {
   const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
   await sync.saveChat(chat());
   await vi.waitFor(async () => expect(await readJson("chats/chat/target.json")).toBeUndefined());
+  const artifact = "chats/chat/artifacts/notes.txt";
+  await writeText(artifact, "Backed-up notes");
+  await writeJson("_sync/files.json", {
+    userId: "user",
+    entries: {
+      [artifact]: {
+        id: "notes",
+        etag: "confirmed",
+        mtime: (await opfs.readFileMetadata(artifact))?.lastModified,
+        digest: await fileDigest(new Blob(["Backed-up notes"])),
+      },
+    },
+  });
   vi.mocked(api.appendEvents).mockClear();
   vi.mocked(api.listChats).mockResolvedValue([{ id: "chat", headSeq: 2, deleted: true, updated: "2026-01-03" }]);
   expect(await sync.pull()).toEqual([]);
   expect(await readLocalChat("chat")).toBeUndefined();
+  expect(await readText(artifact)).toBeUndefined();
   await sync.flushPending();
   expect(api.appendEvents).not.toHaveBeenCalled();
+});
+
+it("applies remote deletion when the local chat record is unreadable", async () => {
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
+  await sync.saveChat(chat());
+  await vi.waitFor(async () => expect(await readJson("chats/chat/target.json")).toBeUndefined());
+  await writeJson("chats/chat/chat.json", { id: "chat", version: 2, messages: "unreadable" });
+  vi.mocked(api.listChats).mockResolvedValue([{ id: "chat", headSeq: 2, deleted: true, updated: "2026-01-03" }]);
+  expect(await sync.pull()).toEqual([]);
+  expect(await readJson("chats/chat/chat.json")).toBeUndefined();
+});
+
+it("keeps unbacked documents of a remotely deleted chat without a local record", async () => {
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
+  await sync.saveChat(chat());
+  await vi.waitFor(async () => expect(await readJson("chats/chat/target.json")).toBeUndefined());
+  await opfs.deleteFile("chats/chat/chat.json");
+  await writeText("chats/chat/artifacts/notes.txt", "Unbacked notes");
+  vi.mocked(api.listChats).mockResolvedValue([{ id: "chat", headSeq: 2, deleted: true, updated: "2026-01-03" }]);
+  const chats = await sync.pull();
+  expect(chats).toHaveLength(1);
+  expect(await readText("chats/chat/artifacts/notes.txt")).toBe("Unbacked notes");
+  expect(await readJson("chats/chat/target.json")).toBeDefined();
 });
 
 it("re-uploads an unchanged local chat missing from the backup listing", async () => {

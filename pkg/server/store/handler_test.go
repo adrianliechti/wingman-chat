@@ -618,6 +618,25 @@ func TestFileLifecycle(t *testing.T) {
 		t.Fatalf("unexpected listing: %+v", list)
 	}
 
+	listDeleted := func(user string) (files []store.FileMeta, deleted []string) {
+		res := do(t, srv, user, "GET", "/v1/store/files?deleted=1", "", nil)
+		wantStatus(t, res, http.StatusOK)
+		if res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("cacheable listing: %v", res.Header)
+		}
+		var body struct {
+			Files   []store.FileMeta `json:"files"`
+			Deleted []string         `json:"deleted"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil || body.Files == nil || body.Deleted == nil {
+			t.Fatalf("listing with deletions: %+v %v", body, err)
+		}
+		return body.Files, body.Deleted
+	}
+	if files, deleted := listDeleted("alice"); len(files) != 1 || len(deleted) != 0 {
+		t.Fatalf("live file: %+v %v", files, deleted)
+	}
+
 	// isolation
 	res = do(t, srv, "bob", "GET", "/v1/store/files/"+fileID, "", nil)
 	wantStatus(t, res, http.StatusNotFound)
@@ -626,6 +645,12 @@ func TestFileLifecycle(t *testing.T) {
 	wantStatus(t, res, http.StatusNoContent)
 	res = do(t, srv, "alice", "GET", "/v1/store/files/"+fileID, "", nil)
 	wantStatus(t, res, http.StatusNotFound)
+	if files, deleted := listDeleted("alice"); len(files) != 0 || len(deleted) != 1 || deleted[0] != fileID {
+		t.Fatalf("deleted file: %+v %v", files, deleted)
+	}
+	if files, deleted := listDeleted("bob"); len(files) != 0 || len(deleted) != 0 {
+		t.Fatalf("other user's deletion: %+v %v", files, deleted)
+	}
 	// idempotent
 	res = do(t, srv, "alice", "DELETE", "/v1/store/files/"+fileID, "", nil)
 	wantStatus(t, res, http.StatusNoContent)

@@ -13,7 +13,15 @@ interface Item {
   title: string;
 }
 let disk: Item[] = [];
-const storage = { load: vi.fn(async () => disk), store: vi.fn(async () => {}), remove: vi.fn(async () => {}) };
+const storage = {
+  load: vi.fn(async () => disk),
+  store: vi.fn(async (_item: Item) => {}),
+  remove: vi.fn(async () => {}),
+  update: vi.fn(async (id: string, edit: (item: Item) => Item) => {
+    const current = disk.find((item) => item.id === id);
+    return current && edit(current);
+  }),
+};
 let collection!: ReturnType<typeof usePersistentCollection<Item>>;
 let profile!: ReturnType<typeof usePersistedState<{ name: string }>>;
 let root: Root;
@@ -84,4 +92,15 @@ it("preserves an edit made while the refresh read is in flight", async () => {
     resolve([{ id: "old", title: "remote" }]);
   });
   expect(collection.items).toEqual([{ id: "old", title: "during restore" }]);
+});
+
+it("stores a newly created item with an edit queued before the first write", async () => {
+  await act(async () => {
+    const creating = collection.create({ id: "new", title: "new" });
+    collection.update("new", (item) => ({ ...item, title: "edited" }));
+    expect(await creating).toEqual({ id: "new", title: "edited" });
+  });
+
+  expect(storage.store).toHaveBeenCalledWith({ id: "new", title: "edited" });
+  expect(collection.items).toContainEqual({ id: "new", title: "edited" });
 });

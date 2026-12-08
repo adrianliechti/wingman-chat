@@ -126,9 +126,13 @@ export async function getDirectory(
  * Write JSON data to a file.
  */
 export async function writeJson<T>(path: string, data: T): Promise<void> {
+  await writeBlob(path, jsonBlob(path, data));
+}
+
+function jsonBlob(path: string, data: unknown): Blob {
   const json = JSON.stringify(data);
   if (json === undefined) throw new TypeError(`Cannot write undefined JSON to ${path}`);
-  await writeText(path, json, "application/json");
+  return contentToBlob(json, "application/json");
 }
 
 /**
@@ -154,10 +158,7 @@ async function writeFileBlob(path: string, blob: Blob, append: boolean): Promise
   if (storageReset) throw new Error("Storage was reset. Reload before saving changes.");
   const { dir, name } = parsePath(path);
   const result = withTreeMutation(() =>
-    withPersistenceLock(`file:${dir}/${name}`, async () => {
-      await writeFileBlobUnlocked(dir, name, blob, append);
-      notifyMutation(path, "write");
-    }),
+    withPersistenceLock(`file:${dir}/${name}`, () => writeAndNotify(dir, name, blob, append)),
   );
   activeWrites.add(result);
   try {
@@ -167,7 +168,17 @@ async function writeFileBlob(path: string, blob: Blob, append: boolean): Promise
   }
 }
 
-async function writeFileBlobUnlocked(dir: string, name: string, blob: Blob, append: boolean): Promise<void> {
+async function writeAndNotify(dir: string, name: string, blob: Blob, append: boolean): Promise<void> {
+  await writeFileBlobUnlocked(dir, name, blob, append);
+  notifyMutation(`${dir}/${name}`, "write");
+}
+
+async function writeFileBlobUnlocked(
+  dir: string,
+  name: string,
+  blob: Blob,
+  append: boolean,
+): Promise<FileSystemFileHandle> {
   if (storageReset) throw new Error("Storage was reset. Reload before saving changes.");
   const directory = await getDirectory(dir, { create: true });
   let fileHandle: FileSystemFileHandle;
@@ -194,30 +205,33 @@ async function writeFileBlobUnlocked(dir: string, name: string, blob: Blob, appe
     if (created) await directory.removeEntry(name).catch(() => {});
     throw error;
   }
+  return fileHandle;
 }
 
-/** Apply a remote file only while the local version still matches a prior scan. */
+/** Apply a remote file and return the committed timestamp under the same file lock. */
 export async function replaceFileIfUnchanged(
   path: string,
   expectedMtime: number | undefined,
-  options: { blob?: Blob; notify?: (emit: () => void) => void; unchanged?: () => boolean },
-): Promise<boolean> {
+  options: { blob?: Blob; notify?: (emit: () => void) => void; unchanged?: () => boolean | Promise<boolean> },
+): Promise<{ mtime?: number } | undefined> {
   if (storageReset) throw new Error("Storage was reset. Reload before saving changes.");
   const { dir, name } = parsePath(path);
   const result = withTreeMutation(() =>
     withPersistenceLock(`file:${dir}/${name}`, async () => {
       if (storageReset) throw new Error("Storage was reset. Reload before saving changes.");
       const current = await readFileMetadata(path);
-      if (current?.lastModified !== expectedMtime || (options.unchanged && !options.unchanged())) return false;
+      if (current?.lastModified !== expectedMtime || (options.unchanged && !(await options.unchanged())))
+        return undefined;
       if (options.blob) {
-        await writeFileBlobUnlocked(dir, name, options.blob, false);
+        const handle = await writeFileBlobUnlocked(dir, name, options.blob, false);
         (options.notify ?? ((emit) => emit()))(() => notifyMutation(path, "write"));
+        return { mtime: (await handle.getFile()).lastModified };
       } else if (current) {
         const directory = await getDirectory(dir);
         await directory.removeEntry(name);
         (options.notify ?? ((emit) => emit()))(() => notifyMutation(path, "delete"));
       }
-      return true;
+      return {};
     }),
   );
   activeWrites.add(result);
@@ -296,7 +310,7 @@ export async function retryStaleRead<T>(read: () => Promise<T>, attempts = 3): P
  * Read binary data from a file.
  * Returns undefined if file doesn't exist.
  */
-export async function readBlob(path: string): Promise<Blob | undefined> {
+export async function readBlob(path: string): Promise<File | undefined> {
   try {
     const { dir, name } = parsePath(path);
     const directory = await getDirectory(dir);
@@ -344,21 +358,17 @@ export async function readFileMetadata(
  */
 export async function deleteFile(path: string): Promise<void> {
   const { dir, name } = parsePath(path);
-  await withTreeMutation(() =>
-    withPersistenceLock(`file:${dir}/${name}`, async () => {
-      try {
-        const directory = await getDirectory(dir);
-        await directory.removeEntry(name);
-        notifyMutation(path, "delete");
-      } catch (error) {
-        // NotFoundError is fine - file already doesn't exist
-        if (error instanceof DOMException && error.name === "NotFoundError") {
-          return;
-        }
-        throw error;
-      }
-    }),
-  );
+  await withTreeMutation(() => withPersistenceLock(`file:${dir}/${name}`, () => deleteFileUnlocked(dir, name)));
+}
+
+async function deleteFileUnlocked(dir: string, name: string): Promise<void> {
+  try {
+    const directory = await getDirectory(dir);
+    await directory.removeEntry(name);
+    notifyMutation(`${dir}/${name}`, "delete");
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
+  }
 }
 
 /**
@@ -430,14 +440,31 @@ export async function listDirectories(dirPath: string): Promise<string[]> {
  * Delete a directory and all its contents recursively.
  */
 export async function deleteDirectory(path: string): Promise<void> {
-  return withPersistenceLock("opfs-tree", async () => {
-    try {
-      const parts = path.split("/").filter(Boolean);
-      if (parts.length === 0) {
-        // Can't delete root
-        return;
-      }
+  await deleteDirectoryIf(path, () => true);
+}
 
+type DirectoryDeletionFiles = { writeJson: typeof writeJson; deleteFile: typeof deleteFile };
+
+/** Check a deletion precondition under the tree lock. Use the supplied writes to journal the deletion. */
+export async function deleteDirectoryIf(
+  path: string,
+  canDelete: (files: DirectoryDeletionFiles) => boolean | Promise<boolean>,
+): Promise<boolean> {
+  return withPersistenceLock("opfs-tree", async () => {
+    const parts = path.split("/").filter(Boolean);
+    if (parts.length === 0) return false;
+    const files: DirectoryDeletionFiles = {
+      writeJson: async (filePath, data) => {
+        const { dir, name } = parsePath(filePath);
+        await writeAndNotify(dir, name, jsonBlob(filePath, data), false);
+      },
+      deleteFile: (filePath) => {
+        const { dir, name } = parsePath(filePath);
+        return deleteFileUnlocked(dir, name);
+      },
+    };
+    if (!(await canDelete(files))) return false;
+    try {
       const parentPath = parts.slice(0, -1).join("/");
       const dirName = parts[parts.length - 1];
 
@@ -445,11 +472,9 @@ export async function deleteDirectory(path: string): Promise<void> {
       await parent.removeEntry(dirName, { recursive: true });
       notifyMutation(path, "delete-dir");
     } catch (error) {
-      if (error instanceof DOMException && error.name === "NotFoundError") {
-        return;
-      }
-      throw error;
+      if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
     }
+    return true;
   });
 }
 

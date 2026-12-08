@@ -7,6 +7,7 @@ interface CollectionStorage<T> {
   load: () => Promise<T[]>;
   store: (item: T) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  update?: (id: string, edit: (item: T) => T) => Promise<T | undefined>;
 }
 
 /** Shared ownership of collection state and its ordered persistence queue. */
@@ -15,6 +16,8 @@ export function usePersistentCollection<T extends { id: string }>(storage: Colle
   const [isLoaded, setIsLoaded] = useState(false);
   const itemsRef = useRef(items);
   const versions = useRef(new Map<string, number>());
+  const edits = useRef(new Map<string, ((item: T) => T)[]>());
+  const snapshots = useRef(new Map<string, T>());
   const queue = usePersistenceQueue();
   const storageRef = useRef(storage);
   useLayoutEffect(() => {
@@ -65,14 +68,48 @@ export function usePersistentCollection<T extends { id: string }>(storage: Colle
     };
   }, [collection, publish, queue]);
 
-  const put = useCallback(
-    (item: T): T => {
-      versions.current.set(item.id, (versions.current.get(item.id) ?? 0) + 1);
-      publish([item, ...itemsRef.current.filter((current) => current.id !== item.id)]);
-      queue.schedule(item.id, () => storageRef.current.store(item));
-      return item;
+  const scheduleSave = useCallback(
+    (id: string) => {
+      queue.schedule(id, async () => {
+        const snapshot = snapshots.current.get(id);
+        const saving = edits.current.get(id) ?? [];
+        const applyEdits = (item: T) => saving.reduce((value, apply) => apply(value), item);
+        let saved: T | undefined;
+        if (snapshot) {
+          saved = applyEdits(snapshot);
+          await storageRef.current.store(saved);
+          if (snapshots.current.get(id) !== snapshot) return;
+          snapshots.current.delete(id);
+        } else if (saving.length && storageRef.current.update) {
+          saved = await storageRef.current.update(id, applyEdits);
+        } else {
+          return;
+        }
+        const queued = edits.current.get(id) ?? [];
+        if (saving.length && queued[0] !== saving[0]) return;
+        const remaining = queued.slice(saving.length);
+        if (remaining.length) edits.current.set(id, remaining);
+        else edits.current.delete(id);
+        if (!saved) publish(itemsRef.current.filter((item) => item.id !== id));
+        else if (saving.length || remaining.length) {
+          const updated = remaining.reduce((value, apply) => apply(value), saved);
+          publish(itemsRef.current.map((item) => (item.id === id ? updated : item)));
+        }
+      });
     },
     [publish, queue],
+  );
+
+  const put = useCallback(
+    (item: T): T => {
+      edits.current.delete(item.id);
+      snapshots.current.set(item.id, item);
+      versions.current.set(item.id, (versions.current.get(item.id) ?? 0) + 1);
+      publish([item, ...itemsRef.current.filter((current) => current.id !== item.id)]);
+      scheduleSave(item.id);
+      return item;
+    },
+    [publish, scheduleSave],
   );
 
   const create = useCallback(
@@ -84,7 +121,7 @@ export function usePersistentCollection<T extends { id: string }>(storage: Colle
         reportPersistenceError(error);
         throw error;
       }
-      return item;
+      return itemsRef.current.find((current) => current.id === item.id) ?? item;
     },
     [put, queue],
   );
@@ -93,16 +130,21 @@ export function usePersistentCollection<T extends { id: string }>(storage: Colle
     (id: string, updater: (item: T) => T) => {
       const current = itemsRef.current.find((item) => item.id === id);
       if (!current) return;
-      const next = { ...updater(current), id };
+      const edit = (item: T) => ({ ...updater(item), id });
+      const next = edit(current);
       versions.current.set(id, (versions.current.get(id) ?? 0) + 1);
       publish(itemsRef.current.map((item) => (item.id === id ? next : item)));
-      queue.schedule(id, () => storageRef.current.store(next));
+      if (storageRef.current.update) edits.current.set(id, [...(edits.current.get(id) ?? []), edit]);
+      else snapshots.current.set(id, next);
+      scheduleSave(id);
     },
-    [publish, queue],
+    [publish, scheduleSave],
   );
 
   const remove = useCallback(
     async (id: string) => {
+      edits.current.delete(id);
+      snapshots.current.delete(id);
       versions.current.set(id, (versions.current.get(id) ?? 0) + 1);
       publish(itemsRef.current.filter((item) => item.id !== id));
       queue.schedule(id, () => storageRef.current.remove(id));

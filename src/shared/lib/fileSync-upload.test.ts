@@ -9,6 +9,7 @@ import * as api from "./storeClient";
 
 vi.mock("./storeClient", () => ({
   listFiles: vi.fn(),
+  listFileStates: vi.fn(async () => ({ files: await (await import("./storeClient")).listFiles() })),
   getFile: vi.fn(),
   putFile: vi.fn(),
   deleteFile: vi.fn(),

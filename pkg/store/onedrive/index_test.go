@@ -13,11 +13,79 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/adrianliechti/wingman-chat/pkg/store"
 )
 
 func testSession() context.Context { return WithToken(context.Background(), "graph-token") }
+
+func TestConcurrentCommitsAcrossReplicasAreAllIndexed(t *testing.T) {
+	p, graph := newTestProvider(t)
+	if _, err := p.PutObject(testSession(), store.BlobObject, "blob-base", strings.NewReader("base"), ""); err != nil {
+		t.Fatal(err)
+	}
+	graph.Mu.Lock()
+	graph.RacyIfMatch = true
+	graph.Mu.Unlock()
+	replicas := []*Provider{p, New(), New()}
+	for _, replica := range replicas[1:] {
+		replica.client = p.client
+	}
+	const writers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			replica := replicas[i%len(replicas)]
+			_, err := replica.PutObject(testSession(), store.FileObject, fmt.Sprintf("parallel-%04d", i), strings.NewReader("x"), "*")
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	succeeded := 0
+	for err := range errs {
+		if err == nil {
+			succeeded++
+		} else if !errors.Is(err, store.ErrBackupConflict) {
+			t.Fatal(err)
+		}
+	}
+	files, err := p.ListFiles(testSession())
+	if err != nil || succeeded == 0 || len(files) != succeeded {
+		t.Fatalf("%d acknowledged writes, %d indexed: %v", succeeded, len(files), err)
+	}
+}
+
+func TestIndexLeaseExpiresAndBlocksWhileHeld(t *testing.T) {
+	p, graph := newTestProvider(t)
+	if _, err := p.PutObject(testSession(), store.FileObject, "first-12345", strings.NewReader("x"), "*"); err != nil {
+		t.Fatal(err)
+	}
+	hold := func(modified time.Time) {
+		graph.Mu.Lock()
+		defer graph.Mu.Unlock()
+		graph.Folders["backup"][leaseName] = []byte(`{"owner":"crashed replica"}`)
+		graph.Modified = map[string]time.Time{"backup!" + leaseName: modified}
+	}
+	hold(time.Now())
+	p.leaseWait = 100 * time.Millisecond
+	if _, err := p.PutObject(testSession(), store.FileObject, "second-1234", strings.NewReader("x"), "*"); !errors.Is(err, store.ErrBackupConflict) {
+		t.Fatalf("commit while another replica holds the lease: %v", err)
+	}
+	hold(time.Now().Add(-leaseTTL - time.Minute))
+	if _, err := p.PutObject(testSession(), store.FileObject, "second-1234", strings.NewReader("x"), "*"); err != nil {
+		t.Fatalf("expired lease still blocks: %v", err)
+	}
+	graph.Mu.Lock()
+	defer graph.Mu.Unlock()
+	if _, ok := graph.Folders["backup"][leaseName]; ok {
+		t.Fatal("lease not released after the commit")
+	}
+}
 
 func TestReplicasMergeConcurrentIndexCommits(t *testing.T) {
 	p, graph := newTestProvider(t)
@@ -298,6 +366,9 @@ func TestResetCleansOrphansAndPreservesNewBackup(t *testing.T) {
 	created := false
 	var hook sync.Mutex
 	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, leaseName) {
+			return graph.RoundTrip(r)
+		}
 		hook.Lock()
 		defer hook.Unlock()
 		if !created && r.Method == "DELETE" {

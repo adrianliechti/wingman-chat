@@ -7,13 +7,22 @@ import { usePersistentCollection } from "@/shared/hooks/usePersistentCollection"
 import { getConfig } from "@/shared/config";
 import { convertFileToText } from "@/shared/lib/convert";
 import { FileIngestion } from "@/features/repository/lib/file-ingestion";
-import { loadAgents, storeAgent, removeAgent } from "../lib/agentStorage";
+import { loadAgents, storeAgent, removeAgent, updateStoredAgent } from "../lib/agentStorage";
 import { AgentContext } from "./AgentContext";
 
 const AGENT_STORAGE_KEY = "app_agent";
-const storage = { load: loadAgents, store: storeAgent, remove: removeAgent };
 
 export function AgentProvider({ children }: { children: ReactNode }) {
+  // Created on first use (from events only) so render never builds the service.
+  const ingestionRef = useRef<FileIngestion | null>(null);
+  const isFileActive = (agentId: string, fileId: string) =>
+    ingestionRef.current?.isProcessing(agentId, fileId) ?? false;
+  const storage = {
+    load: () => loadAgents(isFileActive),
+    store: storeAgent,
+    remove: removeAgent,
+    update: (id: string, edit: (agent: Agent) => Agent) => updateStoredAgent(id, edit, isFileActive),
+  };
   const {
     items: agents,
     isLoaded,
@@ -89,8 +98,6 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     (id: string) => (ownerActive.current ? getItems().find((agent) => agent.id === id) : undefined),
     [getItems],
   );
-  // Created on first use (from events only) so render never builds the service.
-  const ingestionRef = useRef<FileIngestion | null>(null);
   const getIngestion = useCallback(() => {
     if (!ingestionRef.current) {
       ingestionRef.current = new FileIngestion({
