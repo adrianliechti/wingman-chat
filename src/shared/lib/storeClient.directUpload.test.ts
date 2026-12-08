@@ -83,27 +83,37 @@ it("computes the SHA-256 and QuickXorHash for the same ciphertext", async () => 
 });
 
 it("reports an unconfirmed final fragment when completion never sees the object", async () => {
+  let now = Date.now();
+  const expires = now + 60_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const target = input as string;
     if (target.endsWith("/upload-session")) {
       return Response.json({
         uploadUrl: url,
         ticket: "signed-ticket",
-        expiresAt: new Date(Date.now() + 2500).toISOString(),
+        expiresAt: new Date(expires).toISOString(),
       });
     }
-    if (target.endsWith("/upload-complete")) return new Response(null, { status: 425 });
+    if (target.endsWith("/upload-complete")) {
+      now = expires - 500;
+      return new Response(null, { status: 425 });
+    }
     const range = new Headers(init?.headers).get("Content-Range");
     if (range?.startsWith("bytes 0-")) return new Response(null, { status: 202 });
-    return new Response(null, { status: 503 });
+    return new Response(null, { status: 503, headers: { "Retry-After": "0" } });
   });
   vi.stubGlobal("fetch", fetch);
   const api = await import("./storeClient");
   api.setDirectUploads(true);
 
-  await expect(api.putBlob("attachment", new Blob([new Uint8Array(DIRECT_UPLOAD_FRAGMENT + 1)]))).rejects.toThrow(
-    "OneDrive did not confirm the final upload fragment",
-  );
+  try {
+    await expect(api.putBlob("attachment", new Blob([new Uint8Array(DIRECT_UPLOAD_FRAGMENT + 1)]))).rejects.toThrow(
+      "OneDrive did not confirm the final upload fragment",
+    );
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("retries a busy backend, then reports it as BackupBusyError", async () => {

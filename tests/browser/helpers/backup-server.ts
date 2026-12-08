@@ -8,10 +8,41 @@ import { promisify } from "node:util";
 import { expect, test as base } from "@playwright/test";
 
 // Exercise production OneDrive routes with an isolated in-memory Graph service.
-export const test = base.extend<{}, { backupServer: string }>({
+// BACKUP_LIVE_URL instead targets a real OneDrive proxy that serves a single account.
+const liveServer = process.env.BACKUP_LIVE_URL;
+
+export const test = base.extend<{ liveReset: void }, { backupServer: string }>({
+  liveReset: [
+    async ({ backupServer, context }, use) => {
+      if (liveServer) {
+        const headers = { Origin: backupServer };
+        // Requests from the previous test's closed pages can still be committing.
+        for (let attempt = 1; ; attempt++) {
+          const keystore = await fetch(`${backupServer}/api/v1/store/keystore`, { headers });
+          const etag = keystore.headers.get("ETag");
+          const response = await fetch(`${backupServer}/api/v1/store`, {
+            method: "DELETE",
+            headers: {
+              ...headers,
+              "X-Confirm-Backup-Reset": "true",
+              ...(etag ? { "If-Match": etag } : { "If-None-Match": "*" }),
+            },
+          });
+          if (response.ok) break;
+          if (response.status !== 409 || attempt === 5) throw new Error(`Live reset failed: ${response.status}`);
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+        }
+      }
+      await use();
+      // Slower live requests can still be in flight when the test ends.
+      if (liveServer) await context.unrouteAll({ behavior: "ignoreErrors" });
+    },
+    { auto: true },
+  ],
   backupServer: [
     // eslint-disable-next-line no-empty-pattern -- Playwright requires fixture arguments to use object destructuring.
     async ({}, use) => {
+      if (liveServer) return use(liveServer);
       const directory = await mkdtemp(path.join(os.tmpdir(), "wingman-backup-e2e-"));
       let child: ReturnType<typeof spawn> | undefined;
       try {

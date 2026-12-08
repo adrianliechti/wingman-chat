@@ -1,4 +1,4 @@
-/** Invalidate mounted storage readers only after a remote batch is committed. */
+/** Invalidate mounted storage readers after storage commits. */
 const listeners = new Set<(paths: readonly string[]) => void>();
 let channel: BroadcastChannel | undefined;
 
@@ -34,9 +34,13 @@ export function subscribeStorageChanges(listener: (paths: readonly string[]) => 
 
 export function publishStorageChanges(paths: readonly string[]): void {
   dispatch(paths);
+  publishPeerStorageChanges(paths);
+}
+
+export function publishPeerStorageChanges(paths: readonly string[]): void {
   try {
     getChannel()?.postMessage(paths);
   } catch (error) {
-    console.warn("Couldn't notify other tabs about restored files", error);
+    console.warn("Couldn't notify other tabs about saved files", error);
   }
 }

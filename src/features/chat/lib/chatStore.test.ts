@@ -13,19 +13,28 @@ const chat = (id: string): Chat => ({
   model: null,
   messages: [userMessage(`Body of ${id}`, { id: `${id}-prompt`, createdAt: new Date(0) })],
 });
+const storedChats = new Map<string, Chat>();
 const storage = {
   index: vi.fn(async () => [chatEntry(chat("one")), chatEntry(chat("two"))]),
   load: vi.fn(async (id: string) => chat(id)),
   store: vi.fn(async (_chat: Chat) => {}),
+  update: vi.fn(async (id: string, edit: (chat: Chat) => Chat): Promise<Chat | undefined> => {
+    const saved = edit(await storage.load(id));
+    await storage.store(saved);
+    return saved;
+  }),
   remove: vi.fn(async (_id: string) => {}),
 };
 let queue: PersistenceQueue;
 let store: ChatStore;
 beforeEach(() => {
   vi.clearAllMocks();
+  storedChats.clear();
   storage.index.mockReset().mockImplementation(async () => [chatEntry(chat("one")), chatEntry(chat("two"))]);
-  storage.store.mockReset().mockResolvedValue();
-  storage.load.mockReset().mockImplementation(async (id) => chat(id));
+  storage.store.mockReset().mockImplementation(async (record) => {
+    storedChats.set(record.id, record);
+  });
+  storage.load.mockReset().mockImplementation(async (id) => storedChats.get(id) ?? chat(id));
   queue = new PersistenceQueue(vi.fn(), 60_000);
   store = new ChatStore(queue, storage);
 });
@@ -71,6 +80,120 @@ describe("lazy chat collection", () => {
     expect(store.getChat("one")).toMatchObject({ title: "First", customTitle: "First + second" });
     expect(storage.store).toHaveBeenCalledOnce();
     expect(storage.store).toHaveBeenCalledWith(store.getChat("one"));
+  });
+
+  it.each(["before", "during"])("saves an edit made %s the initial chat write", async (timing) => {
+    let release: (() => void) | undefined;
+    const update = vi.fn(async (id: string, edit: (chat: Chat) => Chat) => {
+      const current = storedChats.get(id);
+      if (!current) return undefined;
+      const next = edit(current);
+      storedChats.set(id, next);
+      return next;
+    });
+    store = new ChatStore(queue, { ...storage, update });
+    if (timing === "during") {
+      storage.store.mockImplementationOnce(async (record) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        storedChats.set(record.id, record);
+      });
+    }
+    const creating = store.createChat("fresh");
+    if (timing === "during") await vi.waitFor(() => expect(release).toBeDefined());
+    store.updateChat("fresh", () => ({ title: "Edited before creation completed" }));
+    release?.();
+
+    expect(await creating).toMatchObject({ id: "fresh", title: "Edited before creation completed" });
+    expect(storedChats.get("fresh")).toEqual(store.getChat("fresh"));
+    expect(update).toHaveBeenCalledTimes(timing === "during" ? 1 : 0);
+  });
+
+  it.each([true, false])("recreates a deleted chat only for queued messages: %s", async (message) => {
+    await store.initialize();
+    await store.loadChat("one");
+    storage.update.mockResolvedValueOnce(undefined);
+    store.updateChat("one", (current) =>
+      message
+        ? { messages: [...current.messages, userMessage("Typed before the deletion arrived")] }
+        : { title: "Renamed" },
+    );
+    await queue.flush();
+
+    if (message) {
+      expect(storage.store).toHaveBeenCalledWith(expect.objectContaining({ id: "one" }));
+      expect(JSON.stringify(store.getChat("one")?.messages)).toContain("Typed before the deletion arrived");
+    } else {
+      expect(storage.store).not.toHaveBeenCalled();
+      expect(store.getChat("one")).toBeUndefined();
+    }
+  });
+
+  it("refreshes peer chats from disk while keeping pending edits", async () => {
+    await store.initialize();
+    await store.loadChat("one");
+    await store.loadChat("two");
+    store.updateChat("two", () => ({ title: "unsaved" }));
+    const updated = { ...chat("one"), title: "edited by peer" };
+    storedChats.set(updated.id, updated);
+    storage.index.mockResolvedValue([chatEntry(updated), chatEntry(chat("three"))]);
+
+    await store.refreshLocal(["one", "two", "three"]);
+
+    expect(store.getChat("one")).toEqual(updated);
+    expect(store.getChat("two")).toMatchObject({ title: "unsaved" });
+    expect(store.getSnapshot().chats.map(({ title }) => title)).toEqual(["unsaved", "edited by peer", "three"]);
+    expect(store.getChat("three")).toBeUndefined();
+  });
+
+  it.each(["another tab", "another device"])("invalidates a pending read after deletion by %s", async (source) => {
+    await store.initialize();
+    let complete!: (chat: Chat) => void;
+    storage.load.mockReturnValueOnce(new Promise((resolve) => (complete = resolve)));
+    const opened = store.loadChat("one");
+    if (source === "another tab") {
+      storage.index.mockResolvedValue([chatEntry(chat("two"))]);
+      await store.refreshLocal(["one"]);
+    } else {
+      store.applyRemoteChats([chat("two")]);
+    }
+    expect(store.getSnapshot().chats.map(({ id }) => id)).toEqual(["two"]);
+
+    const recreated = { ...chat("one"), title: "Recreated" };
+    storedChats.set(recreated.id, recreated);
+    storage.index.mockResolvedValue([chatEntry(recreated), chatEntry(chat("two"))]);
+    await store.refreshLocal(["one"]);
+    const reopening = store.loadChat("one");
+    complete(chat("one"));
+    await expect(opened).rejects.toThrow("was deleted");
+    expect(await reopening).toEqual(recreated);
+    expect(store.getChat("one")).toEqual(recreated);
+  });
+
+  it.each([
+    ["current transcript", 2],
+    ["replacement transcript", 1],
+    ["explicit base", 0],
+  ] as const)("persists the correct backup base when saving a %s from a stale tab", async (edit, baseSeq) => {
+    const initial = { ...chat("one"), baseSeq: 1 };
+    storedChats.set(initial.id, initial);
+    await store.loadChat(initial.id);
+    const newer = { ...initial, baseSeq: 2, messages: [...initial.messages, assistantMessage("Saved elsewhere")] };
+    storedChats.set(initial.id, newer);
+
+    const continuation = userMessage("Continued in the stale tab");
+    const replacement = [...initial.messages, continuation];
+    store.updateChat(initial.id, (cached) => ({
+      title: "Edited in the stale tab",
+      ...(edit === "replacement transcript" && { messages: [...cached.messages, continuation] }),
+      ...(edit === "explicit base" && { messages: replacement, baseSeq: 0 }),
+    }));
+    await queue.flush();
+
+    expect(storedChats.get(initial.id)).toMatchObject({
+      title: "Edited in the stale tab",
+      messages: edit === "current transcript" ? newer.messages : replacement,
+      baseSeq,
+    });
   });
 
   it("edits an unloaded conversation without overwriting its body, and flush waits for that load", async () => {

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/adrianliechti/wingman-chat/pkg/store"
@@ -41,9 +42,16 @@ type index struct {
 	Chats      map[string]chat   `json:"chats"`
 	Files      map[string]object `json:"files"`
 	Blobs      map[string]object `json:"blobs"`
+	// File ID → RFC 3339 deletion time.
+	DeletedFiles map[string]string `json:"deletedFiles,omitempty"`
 }
 
 const indexAttempts = 5
+
+// A device offline for longer treats a deleted file as lost and uploads it again.
+const deletedFileRetention = 90 * 24 * time.Hour
+
+func deletionTime() string { return time.Now().UTC().Format(time.RFC3339) }
 
 const (
 	maxIndexBytes        = 64 << 20
@@ -53,7 +61,7 @@ const (
 var errInvalidIndex = store.ErrInvalidBackup
 
 func emptyIndex() *index {
-	return &index{Version: 1, Chats: map[string]chat{}, Files: map[string]object{}, Blobs: map[string]object{}}
+	return &index{Version: 1, Chats: map[string]chat{}, Files: map[string]object{}, Blobs: map[string]object{}, DeletedFiles: map[string]string{}}
 }
 
 func cloneIndex(state *index) *index {
@@ -66,6 +74,7 @@ func cloneIndex(state *index) *index {
 		copy.Chats[id] = ch
 	}
 	copy.Files, copy.Blobs = maps.Clone(state.Files), maps.Clone(state.Blobs)
+	copy.DeletedFiles = maps.Clone(state.DeletedFiles)
 	return &copy
 }
 
@@ -187,6 +196,9 @@ func (p *Provider) fetchIndex(ctx context.Context, s *session, drive string, bef
 	if len(data) > maxIndexBytes || json.Unmarshal(data, state) != nil || state.Version != 1 || state.Chats == nil || state.Files == nil || state.Blobs == nil {
 		return nil, driveItem{}, errInvalidIndex
 	}
+	if state.DeletedFiles == nil {
+		state.DeletedFiles = map[string]string{}
+	}
 	p.cache.storeIndex(drive, after, cloneIndex(state), len(data))
 	return state, after, nil
 }
@@ -215,6 +227,13 @@ func (p *Provider) commit(ctx context.Context, state *index, control driveItem) 
 		endpoint = p.base + "/me/drive/items/" + url.PathEscape(control.ID) + "/content"
 		headers.Set("If-Match", control.ETag)
 	}
+	s, _ := sessionFrom(ctx)
+	defer p.lockCommits(s.drive)()
+	release, err := p.acquireLease(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	res, err := p.request(ctx, "PUT", endpoint, bytes.NewReader(data), headers, true)
 	if err != nil {
 		if statusIs(err, http.StatusPreconditionFailed) || statusIs(err, http.StatusConflict) || statusIs(err, http.StatusNotFound) {
@@ -230,10 +249,15 @@ func (p *Provider) commit(ctx context.Context, state *index, control driveItem) 
 	if updated.ID == "" || updated.ETag == "" {
 		return errors.New("OneDrive backup: invalid index commit response")
 	}
-	s, _ := sessionFrom(ctx)
 	p.cache.storeIndex(s.drive, updated, cloneIndex(state), len(data))
 	s.control = updated
 	return nil
+}
+
+func (p *Provider) lockCommits(drive string) func() {
+	lock, _ := p.commits.LoadOrStore(drive, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
 }
 
 func (p *Provider) save(ctx context.Context, desired *index) error {
@@ -265,6 +289,16 @@ func (p *Provider) save(ctx context.Context, desired *index) error {
 		}
 		if !mergeEntries(baseline.Files, desired.Files, current.Files, merged.Files) {
 			return store.ErrObjectConflict
+		}
+		if !mergeEntries(baseline.DeletedFiles, desired.DeletedFiles, current.DeletedFiles, merged.DeletedFiles) {
+			return store.ErrObjectConflict
+		}
+		cutoff := time.Now().Add(-deletedFileRetention)
+		for id, at := range merged.DeletedFiles {
+			deleted, err := time.Parse(time.RFC3339, at)
+			if _, exists := merged.Files[id]; exists || err != nil || deleted.Before(cutoff) {
+				delete(merged.DeletedFiles, id)
+			}
 		}
 		if !mergeEntries(baseline.Blobs, desired.Blobs, current.Blobs, merged.Blobs) {
 			return store.ErrBackupConflict

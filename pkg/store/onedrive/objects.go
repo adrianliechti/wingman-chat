@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -18,13 +20,27 @@ func (p *Provider) ListFiles(ctx context.Context) ([]store.FileMeta, error) {
 	if err != nil {
 		return nil, err
 	}
+	return listFiles(state), nil
+}
+
+func (p *Provider) ListFilesWithDeleted(ctx context.Context) ([]store.FileMeta, []string, error) {
+	state, err := p.load(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	deleted := slices.Sorted(maps.Keys(state.DeletedFiles))
+	return listFiles(state), deleted, nil
+}
+
+func listFiles(state *index) []store.FileMeta {
 	out := make([]store.FileMeta, 0, len(state.Files))
 	for id, obj := range state.Files {
 		out = append(out, store.FileMeta{ID: id, ETag: obj.ETag, Size: obj.Size, Updated: obj.Updated})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
-	return out, nil
+	return out
 }
+
 func (p *Provider) GetObject(ctx context.Context, kind store.ObjectKind, id string) (io.ReadCloser, string, error) {
 	if err := validateID(id); err != nil {
 		return nil, "", err
@@ -278,6 +294,9 @@ func (p *Provider) DeleteObject(ctx context.Context, kind store.ObjectKind, id s
 		return store.ErrObjectConflict
 	}
 	delete(objects, id)
+	if kind == store.FileObject {
+		state.DeletedFiles[id] = deletionTime()
+	}
 	if err := p.save(ctx, state); err != nil {
 		return err
 	}
@@ -310,6 +329,7 @@ func (p *Provider) DeleteFiles(ctx context.Context, deletes []store.FileDelete) 
 		deleted[i] = true
 		if ok {
 			delete(state.Files, d.ID)
+			state.DeletedFiles[d.ID] = deletionTime()
 			names = append(names, old.Name)
 		}
 	}

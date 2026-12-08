@@ -1,6 +1,6 @@
 import * as storeSession from "@/shared/lib/storeSession";
 import type { Chat } from "@/shared/types/chat";
-import { loadChat, loadChatIndex, removeChat, storeChat } from "./chatStorage";
+import { loadChat, loadChatIndex, removeChat, storeChat, updateStoredChat, type StoredChatEdit } from "./chatStorage";
 
 const UPLOAD_DELAY_MS = 1000;
 let uploadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -26,6 +26,11 @@ export const syncedChatStorage = {
   store: async (chat: Chat): Promise<void> => {
     await storeChat(chat);
     uploadPending();
+  },
+  update: async (id: string, edit: StoredChatEdit): Promise<Chat | undefined> => {
+    const saved = await updateStoredChat(id, edit);
+    if (saved) uploadPending();
+    return saved;
   },
   remove: async (id: string): Promise<void> => {
     await removeChat(id);

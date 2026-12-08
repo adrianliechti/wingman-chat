@@ -1,8 +1,9 @@
 import { requireChatBackupReady } from "./chatBackupActivity";
 import { appendChatBatch, appendEvents, type ChatAppend } from "./storeClient";
 
-export const CHAT_APPEND_BATCH_SIZE = 8;
+export const CHAT_APPEND_BATCH_SIZE = 32;
 const MAX_BATCH_ENTRY_BYTES = 1 << 20;
+const MAX_BATCH_BYTES = 15 << 20;
 const BATCH_WAIT_MS = 12;
 
 type Result = Awaited<ReturnType<typeof appendEvents>>;
@@ -16,6 +17,7 @@ interface PendingAppend {
 /** Collect prepared appends from one group of independently locked chats. */
 export function createChatAppendBatch(): typeof appendEvents {
   let pending: PendingAppend[] = [];
+  let pendingBytes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function flush() {
@@ -23,6 +25,7 @@ export function createChatAppendBatch(): typeof appendEvents {
     timer = undefined;
     const queued = pending;
     pending = [];
+    pendingBytes = 0;
     const ready = queued.filter(({ write, reject }) => {
       try {
         requireChatBackupReady(write.id);
@@ -58,16 +61,22 @@ export function createChatAppendBatch(): typeof appendEvents {
 
   return (id, expectedSeq, events) => {
     const write = { id, expectedSeq, events };
+    const bytes = new Blob([JSON.stringify(write)]).size;
     if (
       events.reduce((size, event) => size + event.frame.length, 0) > MAX_BATCH_ENTRY_BYTES ||
-      new Blob([JSON.stringify(write)]).size > MAX_BATCH_ENTRY_BYTES
+      bytes > MAX_BATCH_ENTRY_BYTES
     ) {
       return appendEvents(id, expectedSeq, events);
     }
+    if (pendingBytes + bytes > MAX_BATCH_BYTES) void flush();
     return new Promise((resolve, reject) => {
       pending.push({ write, resolve, reject });
+      pendingBytes += bytes;
       if (pending.length === CHAT_APPEND_BATCH_SIZE) void flush();
-      else timer ??= setTimeout(() => void flush(), BATCH_WAIT_MS);
+      else {
+        clearTimeout(timer);
+        timer = setTimeout(() => void flush(), BATCH_WAIT_MS);
+      }
     });
   };
 }

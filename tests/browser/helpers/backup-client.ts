@@ -5,7 +5,16 @@ export const fixture = "/tests/browser/fixtures/sync-security.html";
 export const filePath = "agents/resilience/AGENTS.md";
 export const pin = "12345678";
 
-export async function connect(context: BrowserContext, server: string, user: string = randomUUID()) {
+interface BackupConnectionOptions {
+  stream?: boolean;
+}
+
+export async function connect(
+  context: BrowserContext,
+  server: string,
+  user: string = randomUUID(),
+  options: BackupConnectionOptions = {},
+) {
   const network = {
     user,
     offline: false,
@@ -20,10 +29,13 @@ export async function connect(context: BrowserContext, server: string, user: str
     if (network.unavailable) return route.fulfill({ status: 503, body: "Backup server temporarily unavailable" });
     if (await network.interrupt?.(route)) return;
     const request = route.request();
-    const response = await route.fetch({
+    const upstream = {
       url: `${server}${new URL(request.url()).pathname}${new URL(request.url()).search}`,
       headers: { ...request.headers(), "X-Forwarded-User": network.user },
-    });
+    };
+    // Huge responses can exceed Chromium's DevTools message limit if fulfilled by Playwright.
+    if (options.stream) return route.continue(upstream);
+    const response = await route.fetch(upstream);
     await route.fulfill({ response });
   });
   return { network, user };
@@ -36,19 +48,28 @@ export async function enableBackup(page: Page) {
 
 export async function unlockRestoredBackup(page: Page) {
   await page.goto(fixture);
-  await page.getByRole("button", { name: "Restore backup", exact: true }).click();
+  await unlockBackup(page, "Restore backup");
+}
+
+export async function unlockBackup(page: Page, label: "Restore backup" | "Unlock backup") {
+  const button = page.getByRole("button", { name: label, exact: true });
+  await button.click();
   await page.getByLabel("PIN", { exact: true }).fill(pin);
-  await page.getByRole("button", { name: "Restore backup", exact: true }).click();
+  await button.click();
   await expect(page.getByText("Everything looks fine", { exact: true })).toBeVisible();
 }
 
 export async function choosePin(page: Page) {
+  await createPin(page);
+  await expect(page.getByText("Everything looks fine", { exact: true })).toBeVisible();
+}
+
+export async function createPin(page: Page) {
   await page.getByRole("button", { name: "Turn on backup", exact: true }).click();
   await page.getByLabel("New PIN", { exact: true }).fill(pin);
   await page.getByLabel("Confirm PIN", { exact: true }).fill(pin);
   await page.getByRole("button", { name: "Create PIN", exact: true }).click();
   await page.getByRole("button", { name: "Skip for now", exact: true }).click();
-  await expect(page.getByText("Everything looks fine", { exact: true })).toBeVisible();
 }
 
 export async function sync(page: Page) {
@@ -80,14 +101,16 @@ export async function withRestoredBackup(
   server: string,
   user: string,
   verify: (page: Page) => Promise<void>,
+  options?: BackupConnectionOptions,
 ) {
   const device = await context.browser()!.newContext({ baseURL: new URL(context.pages()[0].url()).origin });
   try {
-    await connect(device, server, user);
+    await connect(device, server, user, options);
     const page = await device.newPage();
     await unlockRestoredBackup(page);
     await verify(page);
   } finally {
+    await device.unrouteAll({ behavior: "ignoreErrors" });
     await device.close();
   }
 }

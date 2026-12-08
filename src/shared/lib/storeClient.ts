@@ -300,8 +300,16 @@ export interface ServerFileMeta {
 }
 
 export async function listFiles(): Promise<ServerFileMeta[]> {
-  const res = await fetchOrThrow(`${PREFIX}/files`);
+  const res = await fetchOrThrow(`${PREFIX}/files`, { cache: "no-store" });
   return res.json();
+}
+
+/** `deleted` is undefined when the server does not record file deletions. */
+export async function listFileStates(): Promise<{ files: ServerFileMeta[]; deleted?: Set<string> }> {
+  const res = await fetchOrThrow(`${PREFIX}/files?deleted=1`, { cache: "no-store" });
+  const body = (await res.json()) as ServerFileMeta[] | { files: ServerFileMeta[]; deleted?: string[] };
+  if (Array.isArray(body)) return { files: body };
+  return { files: body.files, deleted: body.deleted ? new Set(body.deleted) : undefined };
 }
 
 export async function getFile(fileId: string): Promise<{ data: Uint8Array; etag: string } | null> {

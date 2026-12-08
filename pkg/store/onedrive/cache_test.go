@@ -87,7 +87,7 @@ func TestReplacedObjectIsRemovedAfterResponse(t *testing.T) {
 	}
 	release := make(chan struct{})
 	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.Method == "DELETE" {
+		if r.Method == "DELETE" && !strings.Contains(r.URL.Path, leaseName) {
 			<-release
 		}
 		return graph.RoundTrip(r)

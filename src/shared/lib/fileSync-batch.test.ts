@@ -10,6 +10,7 @@ import { generateStoreKey } from "./test-support/storeKey";
 vi.mock("./storeClient", async (original) => ({
   ServerError: (await original<typeof import("./storeClient")>()).ServerError,
   listFiles: vi.fn(),
+  listFileStates: vi.fn(async () => ({ files: await (await import("./storeClient")).listFiles() })),
   getFile: vi.fn(),
   putFile: vi.fn(),
   putFiles: vi.fn(),
@@ -93,11 +94,11 @@ it("retries a busy batch as a batch instead of uploading files one by one", asyn
 });
 
 it("uploads an initial backup in batches and restores it intact", async () => {
-  const paths = Array.from({ length: 120 }, (_, index) => `agents/file-${index}.md`);
+  const paths = Array.from({ length: 270 }, (_, index) => `agents/file-${index}.md`);
   for (const path of paths) await writeText(path, `contents of ${path}`);
   await (await start()).fullSync();
 
-  expect(vi.mocked(api.putFiles).mock.calls.map(([files]) => files.length)).toEqual([100, 20]);
+  expect(vi.mocked(api.putFiles).mock.calls.map(([files]) => files.length)).toEqual([250, 20]);
   expect(api.putFile).not.toHaveBeenCalled();
   expect(remote.size).toBe(paths.length);
   expect(activity).toMatchObject({ pendingCount: 0, lastError: null, progress: [] });

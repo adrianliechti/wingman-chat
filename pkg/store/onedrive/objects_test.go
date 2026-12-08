@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/adrianliechti/wingman-chat/pkg/store"
 )
@@ -85,9 +86,9 @@ func TestPutFilesPublishesBatchInOneIndexCommit(t *testing.T) {
 	if err != nil || len(etags) != 2 {
 		t.Fatalf("batch: %v %v", etags, err)
 	}
-	// Two object uploads plus a single index commit.
-	if writes := graph.NextRevision - before; writes != 3 {
-		t.Fatalf("batch made %d Graph writes, want 3", writes)
+	// Two object uploads plus a single leased index commit.
+	if writes := graph.NextRevision - before; writes != 4 {
+		t.Fatalf("batch made %d Graph writes, want 4", writes)
 	}
 	reader, etag, err := p.GetObject(testSession(), store.FileObject, "existing-1234")
 	if got := string(readAll(t, reader, err)); got != "new" || etag != etags[0] {
@@ -134,12 +135,23 @@ func TestDeleteFilesCommitsOnceAndKeepsChangedFiles(t *testing.T) {
 	if err != nil || !slices.Equal(deleted, []bool{true, true, false, true}) {
 		t.Fatalf("deleted: %v %v", deleted, err)
 	}
-	if writes := graph.NextRevision - before; writes != 1 {
-		t.Fatalf("batch delete made %d index commits, want 1", writes)
+	// One index commit plus its lease.
+	if writes := graph.NextRevision - before; writes != 2 {
+		t.Fatalf("batch delete made %d Graph writes, want 2", writes)
 	}
 	files, err := p.ListFiles(testSession())
 	if err != nil || len(files) != 1 || files[0].ID != "changed-1234" {
 		t.Fatalf("remaining files: %+v %v", files, err)
+	}
+	listDeleted := func() []string {
+		_, deleted, err := p.ListFilesWithDeleted(testSession())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return deleted
+	}
+	if deleted := listDeleted(); !slices.Equal(deleted, []string{"first-123456", "second-12345"}) {
+		t.Fatalf("recorded deletions: %v", deleted)
 	}
 	p.cleanup.Wait()
 	if n := dataObjects(graph); n != 1 {
@@ -147,5 +159,30 @@ func TestDeleteFilesCommitsOnceAndKeepsChangedFiles(t *testing.T) {
 	}
 	if _, err := p.DeleteFiles(testSession(), []store.FileDelete{{ID: "first-123456"}, {ID: "first-123456"}}); !errors.Is(err, store.ErrInvalidID) {
 		t.Fatalf("duplicate IDs: %v", err)
+	}
+	if _, err := p.PutObject(testSession(), store.FileObject, "first-123456", strings.NewReader("recreated"), "*"); err != nil {
+		t.Fatal(err)
+	}
+	if deleted := listDeleted(); !slices.Equal(deleted, []string{"second-12345"}) {
+		t.Fatalf("recreated file still recorded as deleted: %v", deleted)
+	}
+}
+
+func TestDeletedFilesExpire(t *testing.T) {
+	p, _ := newTestProvider(t)
+	ctx := testSession()
+	state, err := p.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.DeletedFiles["expired-1234"] = time.Now().Add(-deletedFileRetention - time.Hour).UTC().Format(time.RFC3339)
+	state.DeletedFiles["legacy-12345"] = "etag"
+	state.DeletedFiles["recent-12345"] = deletionTime()
+	if err := p.save(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	_, deleted, err := p.ListFilesWithDeleted(testSession())
+	if err != nil || !slices.Equal(deleted, []string{"recent-12345"}) {
+		t.Fatalf("retained deletions: %v %v", deleted, err)
 	}
 }

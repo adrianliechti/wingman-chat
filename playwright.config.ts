@@ -4,16 +4,18 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 4175;
+// A real OneDrive backend (see tests/browser/helpers/backup-server.ts) is much slower than the in-memory one.
+const live = Boolean(process.env.BACKUP_LIVE_URL);
 
 export default defineConfig({
   testDir: "./tests/browser",
   fullyParallel: false,
   workers: 1,
-  timeout: 240_000,
+  timeout: live ? 900_000 : 240_000,
   // Keep traces outside Vite's watched repository tree; writing a trace while
   // the dev server is active can otherwise trigger a full-page reload.
   outputDir: path.join(os.tmpdir(), "wingman-playwright-results"),
-  expect: { timeout: 30_000 },
+  expect: { timeout: live ? 600_000 : 30_000 },
   reporter: "line",
   use: {
     baseURL: `http://127.0.0.1:${port}`,

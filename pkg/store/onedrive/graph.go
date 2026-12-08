@@ -198,6 +198,7 @@ type driveItem struct {
 	ETag            string           `json:"eTag"`
 	ID              string           `json:"id"`
 	Size            int64            `json:"size"`
+	Modified        time.Time        `json:"lastModifiedDateTime"`
 	Folder          *json.RawMessage `json:"folder"`
 	ParentReference struct {
 		DriveID string `json:"driveId"`

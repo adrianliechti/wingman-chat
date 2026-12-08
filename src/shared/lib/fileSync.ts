@@ -29,6 +29,14 @@ import { BackupBusyError } from "./backupBusy";
 import { BackupMemoryError, withBackupBuffer } from "./backupMemory";
 import * as api from "./storeClient";
 import { chatWorkspaceState, keptChatWorkspaces, releaseChatWorkspace } from "./chatSync";
+import {
+  chatWorkspaceOf,
+  fileDigest,
+  FILE_SYNC_STATE_PATH,
+  isArtifactRevisionIndex,
+  type FileEntry,
+  type FileSyncState,
+} from "./fileSyncStorage";
 import { localChatPath } from "./localChats";
 import { type RootKey, decryptFile, encryptFile } from "./crypto";
 import {
@@ -46,13 +54,10 @@ import {
   writeJson,
 } from "./opfs-core";
 
-/** Chat manifests and blobs belong to ChatSync; immutable revisions preserve sent attachments. */
-const CHAT_FILE_PREFIX = /^chats\/[^/]+\/(artifacts|artifact-state|artifact-versions)\//;
-const STATE_FILE = "_sync/files.json";
 const FLUSH_DEBOUNCE_MS = 2_000;
 /** Small files upload together, publishing one backup index update per batch.
- *  The server accepts up to 100 files per batch. */
-const BATCH_MAX_FILES = 100;
+ *  The server accepts up to 250 files per batch. */
+const BATCH_MAX_FILES = 250;
 const BATCH_MAX_BYTES = 16 * 1024 * 1024;
 const BATCH_MAX_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -72,12 +77,6 @@ interface FileHeader {
   mtime: number; // epoch ms of the local file when uploaded
 }
 
-interface FileEntry {
-  id: string;
-  etag: string;
-  mtime: number;
-}
-
 interface PreparedDelete {
   path: string;
   entry: FileEntry;
@@ -88,26 +87,23 @@ interface PreparedUpload {
   id: string;
   entry: FileEntry | undefined;
   header: FileHeader;
+  digest: string;
   cipher: Uint8Array;
+}
+
+interface LocalVersion {
+  version: number;
+  mtime?: number;
+  digest?: string;
 }
 
 type SyncProgressTask = ReturnType<SyncProgressTracker["begin"]>;
 
-interface FileSyncState {
-  userId: string;
-  entries: Record<string, FileEntry>; // path → last synced state
-}
-
-/** The chat whose workspace contains this path, if any. */
-function chatWorkspaceOf(path: string): string | undefined {
-  return CHAT_FILE_PREFIX.test(path) ? path.split("/")[1] : undefined;
-}
-
 function isExcluded(path: string): boolean {
   if (path === "_sync" || path.startsWith("_sync/")) return true;
-  // The revision listing is derived from immutable revision files on restore.
-  if (/^chats\/[^/]+\/artifact-versions\/[^/]+\/history\.json$/.test(path)) return true;
-  if (path === "chats" || path.startsWith("chats/")) return !CHAT_FILE_PREFIX.test(path);
+  if (isArtifactRevisionIndex(path)) return true;
+  // Chat manifests and blobs belong to ChatSync.
+  if (path === "chats" || path.startsWith("chats/")) return chatWorkspaceOf(path) === undefined;
   return false;
 }
 
@@ -133,6 +129,10 @@ function isCollectionIndex(path: string): boolean {
   return /^[A-Za-z0-9_-]+\/index\.json$/.test(path);
 }
 
+function isAgentFileIndex(path: string): boolean {
+  return /^agents\/[^/]+\/files\/index\.json$/.test(path);
+}
+
 export function mergeIndexEntries(a: IndexEntry[], b: IndexEntry[]): IndexEntry[] {
   const time = (e: IndexEntry) => Date.parse(e.updated ?? "") || 0;
   const byId = new Map<string, IndexEntry>();
@@ -144,13 +144,29 @@ export function mergeIndexEntries(a: IndexEntry[], b: IndexEntry[]): IndexEntry[
   return [...byId.values()].sort((x, y) => x.id.localeCompare(y.id));
 }
 
-function parseIndex(bytes: Uint8Array): IndexEntry[] | null {
+function parseIndex(bytes: Uint8Array): unknown[] | null {
   try {
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     return Array.isArray(parsed) ? (parsed as IndexEntry[]) : null;
   } catch {
     return null;
   }
+}
+
+/** Merge membership; deletion of the backing files still propagates independently. */
+function mergeIndexes(path: string, local: Uint8Array, remote: Uint8Array) {
+  const localEntries = parseIndex(local);
+  const remoteEntries = parseIndex(remote);
+  if (!localEntries || !remoteEntries) return undefined;
+  let merged: string;
+  if (isAgentFileIndex(path)) {
+    const ids = [...localEntries, ...remoteEntries];
+    if (!ids.every((id) => typeof id === "string")) return undefined;
+    merged = JSON.stringify([...new Set(ids)].sort());
+  } else {
+    merged = JSON.stringify(mergeIndexEntries(localEntries as IndexEntry[], remoteEntries as IndexEntry[]));
+  }
+  return { bytes: new TextEncoder().encode(merged), changed: merged !== JSON.stringify(remoteEntries) };
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -232,11 +248,11 @@ export class FileSync {
       withBackupStorage(() =>
         withPersistenceLock(`file-sync:${this.userId}`, async () => {
           if (!isBackupSessionCurrent()) return;
-          const state = await readJson<FileSyncState>(STATE_FILE);
+          const state = await readJson<FileSyncState>(FILE_SYNC_STATE_PATH);
           if (state && state.userId !== this.userId)
             throw new Error("The local backup account changed. Reload before syncing.");
           this.state = state ?? { userId: this.userId, entries: {} };
-          this.liveChats.clear();
+          this.remoteChats = undefined;
           for (const directory of this.removedDirectories) {
             for (const path of Object.keys(this.state.entries)) {
               if (path.startsWith(`${directory}/`)) this.dirty.add(path);
@@ -285,7 +301,7 @@ export class FileSync {
 
   /** accountId is the keystore ID bound into ciphertext. */
   static async create(opts: { userId: string; accountId: string; dek: RootKey }): Promise<FileSync> {
-    const state = await readJson<FileSyncState>(STATE_FILE);
+    const state = await readJson<FileSyncState>(FILE_SYNC_STATE_PATH);
     if (state && state.userId !== opts.userId) throw new WorkspaceOwnerError();
     return new FileSync(opts.userId, opts.accountId, opts.dek, state ?? { userId: opts.userId, entries: {} });
   }
@@ -457,41 +473,52 @@ export class FileSync {
   private async prepareBatchUpload(path: string): Promise<PreparedUpload | undefined> {
     try {
       const meta = await readFileMetadata(path);
-      if (!meta || meta.size > BATCH_MAX_FILE_BYTES) return undefined;
+      if (!meta || meta.size > BATCH_MAX_FILE_BYTES || (await this.workspaceUploadDeferred(path))) return undefined;
       const entry = this.state.entries[path];
       const id = entry?.id ?? (await fileIdFor(path));
-      const header: FileHeader = { path, mtime: meta.lastModified ?? Date.now() };
       return await withBackupBuffer(async () => {
         requireFileBackupReady();
-        const bytes = await retryStaleRead(async () => {
+        const snapshot = await retryStaleRead(async () => {
           const blob = await readBlob(path);
           if (!blob || blob.size > BATCH_MAX_FILE_BYTES) return undefined;
-          return new Uint8Array(await blob.arrayBuffer());
+          return { bytes: new Uint8Array(await blob.arrayBuffer()), mtime: blob.lastModified };
         });
-        if (!bytes) return undefined;
-        const cipher = await encryptFile(this.dek, header, bytes, this.accountId, id);
-        return { path, id, entry, header, cipher };
+        if (!snapshot) return undefined;
+        const header: FileHeader = { path, mtime: snapshot.mtime };
+        const digest = await fileDigest(snapshot.bytes);
+        const cipher = await encryptFile(this.dek, header, snapshot.bytes, this.accountId, id);
+        return { path, id, entry, header, digest, cipher };
       });
     } catch {
       return undefined;
     }
   }
 
-  /**
-   * Whether the backup holds a live (not deleted) copy of the chat. Callers
-   * check the chat's deletion journal first; the answer is cached per chat for
-   * the current sync operation, so it is fetched after that check.
-   */
-  private liveChats = new Map<string, Promise<boolean>>();
-  private chatLivesRemotely(chatId: string, fresh = false): Promise<boolean> {
-    let live = fresh ? undefined : this.liveChats.get(chatId);
-    if (!live) {
+  private remoteChats?: Promise<Map<string, api.ServerChatMeta>>;
+  private async remoteChat(chatId: string, fresh = false): Promise<api.ServerChatMeta | undefined> {
+    if (fresh || !this.remoteChats) {
       requireFileBackupReady();
-      live = api.listChats().then((chats) => chats.some((meta) => meta.id === chatId && !meta.deleted));
-      this.liveChats.set(chatId, live);
-      live.catch(() => this.liveChats.delete(chatId));
+      const listing = api.listChats().then((chats) => new Map(chats.map((chat) => [chat.id, chat])));
+      this.remoteChats = listing;
+      listing.catch(() => {
+        if (this.remoteChats === listing) this.remoteChats = undefined;
+      });
     }
-    return live;
+    return (await this.remoteChats).get(chatId);
+  }
+
+  private async chatLivesRemotely(chatId: string, fresh = false): Promise<boolean> {
+    const chat = await this.remoteChat(chatId, fresh);
+    return !!chat && !chat.deleted;
+  }
+
+  private async workspaceUploadDeferred(path: string): Promise<boolean> {
+    const chatId = chatWorkspaceOf(path);
+    if (chatId === undefined || !(await this.remoteChat(chatId))?.deleted) return false;
+    const { pendingEdit, keep } = await chatWorkspaceState(this.userId, chatId);
+    // An upload must not mark new local work as backed up before ChatSync
+    // has used it to decide whether to recreate the chat.
+    return !pendingEdit && keep?.kind !== "reupload";
   }
 
   private async chatExistsLocally(chatId: string, pendingEdit: boolean): Promise<boolean> {
@@ -629,7 +656,13 @@ export class FileSync {
       return true;
     }
     for (const [index, item] of items.entries()) {
-      this.state.entries[item.path] = { id: item.id, etag: etags[index], mtime: item.header.mtime };
+      this.state.entries[item.path] = {
+        id: item.id,
+        etag: etags[index],
+        mtime: item.header.mtime,
+        digest: item.digest,
+      };
+      this.localOnly.delete(item.path);
     }
     try {
       await this.saveState();
@@ -677,7 +710,7 @@ export class FileSync {
       // Markers present now; this reconcile may release them afterwards.
       const kept = await keptChatWorkspaces(this.userId);
       const [local, remote] = await Promise.all([scanLocalTree(), api.listFiles()]);
-      const remoteById = new Map(remote.map((m) => [m.id, m]));
+      const remoteIds = new Set(remote.map(({ id }) => id));
       const stateById = new Map(Object.entries(this.state.entries).map(([path, e]) => [e.id, { path, entry: e }]));
 
       // Local changes and deletions → dirty (pushed below).
@@ -697,7 +730,7 @@ export class FileSync {
         const known = stateById.get(meta.id);
         if (!known) {
           await this.applyRemote(meta.id, local, versions);
-        } else if (!local.has(known.path) || local.get(known.path) !== known.entry.mtime) {
+        } else if (this.dirty.has(known.path) || local.get(known.path) !== known.entry.mtime) {
           // Both sides changed — LWW inside resolvePath (it downloads and
           // compares mtimes on CAS conflict).
           this.dirty.add(known.path);
@@ -710,18 +743,55 @@ export class FileSync {
         }
       }
 
-      // Remote deletions: known file vanished from the server listing.
+      // The listing may predate a recreation. Recheck absent files once against the current index.
+      let current: Promise<{ live: Set<string>; deleted?: Set<string> } | undefined> | undefined;
+      const currentState = async (id: string) => {
+        current ??= api.listFileStates().then(
+          ({ files, deleted }) => ({ live: new Set(files.map((file) => file.id)), deleted }),
+          (error) => {
+            console.warn("fileSync: couldn't recheck the backup listing", error);
+            return undefined;
+          },
+        );
+        const state = await current;
+        if (!state || state.live.has(id)) return "retry";
+        if (!state.deleted) return "unsupported";
+        return state.deleted.has(id) ? "deleted" : "missing";
+      };
+
       for (const [path, entry] of Object.entries(this.state.entries)) {
-        if (remoteById.has(entry.id)) continue;
+        if (remoteIds.has(entry.id)) {
+          if (!this.dirty.has(path)) this.localOnly.delete(path);
+          continue;
+        }
         const localMtime = local.get(path);
-        if (localMtime !== undefined && (await this.recreatesWorkspace(path))) {
+        const workspace = localMtime === undefined ? "apply" : await this.workspaceRestoreDecision(path);
+        if (workspace === "defer") continue;
+        if (workspace === "reupload") {
           // Another device deleted the chat, but local edits recreate it:
           // upload its files again rather than deleting them here.
           this.dirty.add(path);
-        } else if (localMtime !== undefined && localMtime === entry.mtime) {
-          // Unchanged locally → the other device's deletion wins.
+        } else if (localMtime !== undefined && localMtime === entry.mtime && !this.dirty.has(path)) {
           const version = this.versionForPath(path, versions);
-          if (!(await this.replaceLocal(path, localMtime, undefined, version))) {
+          if (this.versionForPath(path) !== version) {
+            this.dirty.add(path);
+            continue;
+          }
+          const state = await currentState(entry.id);
+          if (state === "retry") continue;
+          if (state === "unsupported") {
+            this.localOnly.set(path, `${path}: The server could not confirm this file's backup state.`);
+            continue;
+          }
+          this.localOnly.delete(path);
+          if (state === "missing") {
+            // The server lost the file without recording a deletion. Repair the backup
+            // through the normal conditional-create path, keeping the local bytes.
+            delete this.state.entries[path];
+            this.dirty.add(path);
+            continue;
+          }
+          if (!(await this.replaceLocal(path, { version, mtime: localMtime, digest: entry.digest }))) {
             this.dirty.add(path);
             continue;
           }
@@ -731,6 +801,7 @@ export class FileSync {
         } else if (localMtime === undefined) {
           // Gone on both sides.
           delete this.state.entries[path];
+          this.localOnly.delete(path);
           const untouched = this.versionForPath(path) === this.versionForPath(path, versions);
           if (untouched && !(await readFileMetadata(path))) this.dirty.delete(path);
           else this.dirty.add(path);
@@ -807,28 +878,36 @@ export class FileSync {
       return;
     }
 
+    if (await this.workspaceUploadDeferred(path)) {
+      this.dirty.add(path);
+      return;
+    }
+
     if (meta.size > MAX_BACKUP_OBJECT_BYTES) {
       throw new FileTooLargeError(`${path} exceeds the 256 MiB backup limit.`);
     }
-    const bytes = await retryStaleRead(async () => {
+    const snapshot = await retryStaleRead(async () => {
       const blob = await readBlob(path);
       if (!blob) return undefined;
       // A write may have replaced the file since the metadata check.
       if (blob.size > MAX_BACKUP_OBJECT_BYTES) {
         throw new FileTooLargeError(`${path} exceeds the 256 MiB backup limit.`);
       }
-      return new Uint8Array(await blob.arrayBuffer());
+      return { bytes: new Uint8Array(await blob.arrayBuffer()), mtime: blob.lastModified };
     });
-    if (!bytes) return;
+    if (!snapshot) return;
+    const { bytes, mtime } = snapshot;
 
     const id = entry?.id ?? (await fileIdFor(path));
-    const header: FileHeader = { path, mtime: meta.lastModified ?? Date.now() };
+    const header: FileHeader = { path, mtime };
+    const digest = await fileDigest(bytes);
+    const expected = { mtime, version, digest };
     const cipher = await encryptFile(this.dek, header, bytes, this.accountId, id);
 
     try {
       requireFileBackupReady();
       const etag = await api.putFile(id, cipher, entry ? { ifMatch: entry.etag } : { ifNoneMatch: "*" });
-      this.state.entries[path] = { id, etag, mtime: header.mtime };
+      this.state.entries[path] = { id, etag, mtime, digest };
     } catch (err) {
       if (!(err instanceof api.ServerError) || err.status !== 412) throw err;
 
@@ -841,23 +920,27 @@ export class FileSync {
         const listed = (await api.listFiles()).find((m) => m.id === id);
         requireFileBackupReady();
         const etag = await api.putFile(id, cipher, listed ? { ifMatch: listed.etag } : { ifNoneMatch: "*" });
-        this.state.entries[path] = { id, etag, mtime: header.mtime };
+        this.state.entries[path] = { id, etag, mtime, digest };
         return;
       }
       const decrypted = await decryptFile<FileHeader>(this.dek, remote.data, this.accountId, id);
 
       // Collection indexes merge instead of LWW — parallel devices adding
       // entries must not clobber each other's additions.
-      if (isCollectionIndex(path)) {
-        const localEntries = parseIndex(bytes);
-        const remoteEntries = parseIndex(decrypted.bytes);
-        if (localEntries && remoteEntries) {
-          const merged = new TextEncoder().encode(JSON.stringify(mergeIndexEntries(localEntries, remoteEntries)));
-          const mergedCipher = await encryptFile(this.dek, { path, mtime: Date.now() }, merged, this.accountId, id);
+      if (isCollectionIndex(path) || isAgentFileIndex(path)) {
+        const merged = mergeIndexes(path, bytes, decrypted.bytes);
+        if (merged) {
+          const mergedCipher = await encryptFile(
+            this.dek,
+            { path, mtime: Date.now() },
+            merged.bytes,
+            this.accountId,
+            id,
+          );
           try {
             requireFileBackupReady();
             const etag = await api.putFile(id, mergedCipher, { ifMatch: remote.etag });
-            await this.writeLocal(path, merged, id, etag, meta.lastModified, version);
+            await this.writeLocal(path, merged.bytes, id, etag, expected);
           } catch (mergeErr) {
             if (!(mergeErr instanceof api.ServerError) || mergeErr.status !== 412) throw mergeErr;
             this.dirty.add(path); // raced again — re-merge on the next flush
@@ -872,23 +955,24 @@ export class FileSync {
         await this.keepConflictedCopy(path, decrypted.bytes, bytes);
         requireFileBackupReady();
         const etag = await api.putFile(id, cipher, { ifMatch: remote.etag });
-        this.state.entries[path] = { id, etag, mtime: header.mtime };
+        this.state.entries[path] = { id, etag, mtime, digest };
       } else {
         await this.keepConflictedCopy(path, bytes, decrypted.bytes);
-        await this.writeLocal(decrypted.header.path, decrypted.bytes, id, remote.etag, meta.lastModified, version);
+        await this.writeLocal(decrypted.header.path, decrypted.bytes, id, remote.etag, expected);
       }
     }
   }
 
-  /** Whether a file another device deleted belongs to a chat this device recreates. */
-  private async recreatesWorkspace(path: string): Promise<boolean> {
+  private async workspaceRestoreDecision(path: string): Promise<"apply" | "defer" | "reupload"> {
     const chatId = chatWorkspaceOf(path);
-    if (chatId === undefined) return false;
+    if (chatId === undefined) return "apply";
     const workspace = await chatWorkspaceState(this.userId, chatId);
-    if (workspace.keep?.kind === "reupload") return true;
-    // Before the pull records a recreation, a pending edit to a chat deleted in
-    // the backup recreates it too. Edits to a live chat don't undo single deletions.
-    return workspace.pendingEdit && !(await this.chatLivesRemotely(chatId));
+    if (workspace.keep?.kind === "reupload") return "reupload";
+    const remote = await this.remoteChat(chatId);
+    if (remote && !remote.deleted) return "apply";
+    if (workspace.pendingEdit) return "reupload";
+    // ChatSync decides whether a deleted chat and its entire workspace survive.
+    return remote?.deleted && (await this.chatExistsLocally(chatId, false)) ? "defer" : "apply";
   }
 
   /** Save the losing side of a conflict next to the file; the copy syncs like any other. */
@@ -910,99 +994,94 @@ export class FileSync {
       return;
     }
     const { header, bytes } = await decryptFile<FileHeader>(this.dek, remote.data, this.accountId, entry.id);
-    await this.writeLocal(header.path, bytes, entry.id, remote.etag, undefined, version);
+    await this.writeLocal(header.path, bytes, entry.id, remote.etag, { version });
   }
 
   /** Download one file by id and adopt it locally. */
   private async applyRemote(id: string, local: Map<string, number>, versions: Map<string, number>): Promise<void> {
-    const remote = await api.getFile(id);
-
     try {
-      if (!remote) {
-        // A local copy re-uploads over the lost contents.
-        const path = await this.localPathFor(id, local);
-        if (path) {
-          this.dirty.add(path);
-          return;
-        }
-        throw new Error(`File ${id} is listed in the backup but its contents are missing.`);
-      }
-      const { header, bytes } = await decryptFile<FileHeader>(this.dek, remote.data, this.accountId, id);
-
-      // An existing local collection index always merges — adopting the
-      // remote copy wholesale would drop entries this device added.
-      if (isCollectionIndex(header.path)) {
-        const localBytes = await readBytes(header.path);
-        const localEntries = localBytes ? parseIndex(localBytes) : null;
-        const remoteEntries = parseIndex(bytes);
-        if (localEntries && remoteEntries) {
-          const merged = mergeIndexEntries(localEntries, remoteEntries);
-          if (JSON.stringify(merged) !== JSON.stringify(remoteEntries)) {
-            // Local has extra/newer entries: adopt merged and push it back.
-            const mergedBytes = new TextEncoder().encode(JSON.stringify(merged));
-            await this.writeLocal(
-              header.path,
-              mergedBytes,
-              id,
-              remote.etag,
-              local.get(header.path),
-              this.versionForPath(header.path, versions),
-            );
-            // The merged bytes are not in the backup yet. Persist that, so a
-            // reload before the upload still sees the file as changed.
-            const written = this.state.entries[header.path];
-            if (written?.etag === remote.etag) written.mtime = -1;
-            this.dirty.add(header.path);
-            return;
-          }
-        }
-      }
-
-      // A local file at this path that we never synced (fresh device with
-      // an existing workspace) may be newer than the server copy — LWW.
-      if (!this.state.entries[header.path]) {
-        const local = await readFileMetadata(header.path);
-        if (local?.lastModified !== undefined && local.lastModified > header.mtime) {
-          this.dirty.add(header.path);
-          return;
-        }
-        // This device uploaded the file but lost its tracking (e.g. a reload
-        // mid-backup): adopt the remote entry instead of rewriting identical bytes.
-        if (
-          local?.lastModified === header.mtime &&
-          local.size === bytes.length &&
-          isSafePath(header.path) &&
-          !isExcluded(header.path) &&
-          id === (await fileIdFor(header.path))
-        ) {
-          this.state.entries[header.path] = { id, etag: remote.etag, mtime: header.mtime };
-          if (this.versionForPath(header.path) === this.versionForPath(header.path, versions)) {
-            this.dirty.delete(header.path);
-          } else {
-            this.dirty.add(header.path);
-          }
-          return;
-        }
-      }
-
-      if (!this.state.entries[header.path]) {
-        // An untracked local file older than the backup's copy is replaced;
-        // keep its bytes in case the other device's clock ran ahead.
-        const existing = isSafePath(header.path) ? await readBytes(header.path) : undefined;
-        if (existing) await this.keepConflictedCopy(header.path, existing, bytes);
-      }
-      await this.writeLocal(
-        header.path,
-        bytes,
-        id,
-        remote.etag,
-        local.get(header.path),
-        this.versionForPath(header.path, versions),
-      );
+      await withBackupBuffer(() => this.restoreRemoteFile(id, local, versions));
     } catch (err) {
       this.applyFailures++;
       console.error(`fileSync: failed to decrypt/apply file ${id}`, err);
     }
+  }
+
+  private async restoreRemoteFile(
+    id: string,
+    local: Map<string, number>,
+    versions: Map<string, number>,
+  ): Promise<void> {
+    const remote = await api.getFile(id);
+    if (!remote) {
+      // A local copy re-uploads over the lost contents.
+      const path = await this.localPathFor(id, local);
+      if (path) {
+        this.dirty.add(path);
+        return;
+      }
+      throw new Error(`File ${id} is listed in the backup but its contents are missing.`);
+    }
+    const { header, bytes } = await decryptFile<FileHeader>(this.dek, remote.data, this.accountId, id);
+    const { path } = header;
+    if (!isSafePath(path) || id !== (await fileIdFor(path))) {
+      throw new Error(`Refusing to restore a backup file with an unsafe or mismatched path: ${path}`);
+    }
+    if (isExcluded(path)) return;
+
+    const entry = this.state.entries[path];
+    const expected: LocalVersion = {
+      version: this.versionForPath(path, versions),
+      mtime: local.get(path),
+      digest: entry?.digest,
+    };
+    // An existing local collection index always merges — adopting the
+    // remote copy wholesale would drop entries this device added.
+    if (isCollectionIndex(path) || (isAgentFileIndex(path) && !entry)) {
+      const localBytes = await readBytes(path);
+      const merged = localBytes && mergeIndexes(path, localBytes, bytes);
+      if (localBytes && merged?.changed) {
+        // Local has extra/newer entries: adopt merged and push it back.
+        await this.writeLocal(path, merged.bytes, id, remote.etag, {
+          ...expected,
+          digest: await fileDigest(localBytes),
+        });
+        // The merged bytes are not in the backup yet. Persist that, so a
+        // reload before the upload still sees the file as changed.
+        const written = this.state.entries[path];
+        if (written?.etag === remote.etag) written.mtime = -1;
+        this.dirty.add(path);
+        return;
+      }
+    }
+
+    // A local file at this path that we never synced (fresh device with
+    // an existing workspace) may be newer than the server copy — LWW.
+    if (!entry) {
+      const metadata = await readFileMetadata(path);
+      const mtime = metadata?.lastModified;
+      if (mtime !== undefined && mtime > header.mtime) {
+        this.dirty.add(path);
+        return;
+      }
+      const existing = metadata && (await readBytes(path));
+      // An interrupted upload may have lost its checkpoint. The bytes establish
+      // identity even when two different writes share a size and timestamp.
+      if (mtime !== undefined && existing && sameBytes(existing, bytes)) {
+        this.state.entries[path] = { id, etag: remote.etag, mtime, digest: await fileDigest(bytes) };
+        if (this.versionForPath(path) === this.versionForPath(path, versions)) {
+          this.dirty.delete(path);
+        } else {
+          this.dirty.add(path);
+        }
+        return;
+      }
+      if (existing) {
+        expected.digest = await fileDigest(existing);
+        await this.keepConflictedCopy(path, existing, bytes);
+      }
+    }
+    await this.writeLocal(path, bytes, id, remote.etag, expected);
   }
 
   private localIds = new WeakMap<Map<string, number>, Promise<Map<string, string>>>();
@@ -1020,19 +1099,30 @@ export class FileSync {
     return (await ids).get(id);
   }
 
-  private async replaceLocal(path: string, mtime: number | undefined, blob?: Blob, version?: number): Promise<boolean> {
-    const replaced = await replaceFileIfUnchanged(path, mtime, {
-      blob,
-      notify: (emit) => {
-        this.applying.add(path);
-        try {
-          emit();
-        } finally {
-          this.applying.delete(path);
-        }
-      },
-      unchanged: () => this.versionForPath(path) === (version ?? 0),
+  private async matchesLocalDigest(path: string, digest: string): Promise<boolean> {
+    return retryStaleRead(async () => {
+      const file = await readBlob(path);
+      return !!file && (await fileDigest(file)) === digest;
     });
+  }
+
+  private async replaceLocal(path: string, expected: LocalVersion, blob?: Blob) {
+    const replace = () =>
+      replaceFileIfUnchanged(path, expected.mtime, {
+        blob,
+        notify: (emit) => {
+          this.applying.add(path);
+          try {
+            emit();
+          } finally {
+            this.applying.delete(path);
+          }
+        },
+        unchanged: () =>
+          this.versionForPath(path) === expected.version &&
+          (!expected.digest || this.matchesLocalDigest(path, expected.digest)),
+      });
+    const replaced = await (isAgentFileIndex(path) ? withPersistenceLock("collection:agents", replace) : replace());
     if (replaced) this.restoredPaths.add(path);
     return replaced;
   }
@@ -1042,27 +1132,31 @@ export class FileSync {
     bytes: Uint8Array,
     id: string,
     etag: string,
-    expectedMtime: number | undefined,
-    version: number | undefined,
+    expected: LocalVersion,
   ): Promise<void> {
     if (!isSafePath(path) || id !== (await fileIdFor(path))) {
       throw new Error(`Refusing to restore a backup file with an unsafe or mismatched path: ${path}`);
     }
     if (isExcluded(path)) return;
 
-    if (!(await this.replaceLocal(path, expectedMtime, new Blob([new Uint8Array(bytes)]), version))) {
+    const written = await this.replaceLocal(path, expected, new Blob([new Uint8Array(bytes)]));
+    if (!written) {
       this.dirty.add(path);
       return;
     }
 
-    const meta = await readFileMetadata(path);
-    const changed = this.versionForPath(path) !== (version ?? 0);
-    this.state.entries[path] = { id, etag, mtime: changed ? -1 : (meta?.lastModified ?? Date.now()) };
+    const changed = this.versionForPath(path) !== expected.version;
+    this.state.entries[path] = {
+      id,
+      etag,
+      mtime: changed ? -1 : (written.mtime ?? -1),
+      digest: await fileDigest(bytes),
+    };
     if (changed) this.dirty.add(path);
     else this.dirty.delete(path);
   }
 
   private async saveState(): Promise<void> {
-    await writeJson(STATE_FILE, this.state);
+    await writeJson(FILE_SYNC_STATE_PATH, this.state);
   }
 }

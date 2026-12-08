@@ -56,6 +56,10 @@ export class FileIngestion {
     await this.run(repositoryId, file);
   }
 
+  isProcessing(repositoryId: string, fileId: string): boolean {
+    return this.jobs.has(this.key(repositoryId, fileId));
+  }
+
   cancelFile(repositoryId: string, fileId: string): void {
     const key = this.key(repositoryId, fileId);
     this.jobs.get(key)?.controller.abort();

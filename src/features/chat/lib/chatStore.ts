@@ -2,15 +2,23 @@ import type { PersistenceQueue } from "@/shared/lib/persistence";
 import { firstMessageMatch, searchExcerpt, type ChatSearchMatch } from "./chatSearch";
 import type { ChatEntry } from "@/shared/types/chat";
 import type { Chat } from "@/shared/types/chat";
-import { chatEntry, loadChat, loadChatIndex, removeChat, storeChat } from "./chatStorage";
+import {
+  chatEntry,
+  loadChat,
+  loadChatIndex,
+  removeChat,
+  storeChat,
+  updateStoredChat,
+  type StoredChatEdit,
+} from "./chatStorage";
 
 const defaultStorage = {
   index: loadChatIndex,
   load: (id: string) => loadChat(id, false),
   store: storeChat,
+  update: updateStoredChat,
   remove: removeChat,
 };
-type ChatUpdate = (chat: Chat) => Chat;
 
 /** A small index plus conversations loaded on demand, with synchronous edit ownership. */
 export class ChatStore {
@@ -24,9 +32,12 @@ export class ChatStore {
   private readonly listeners = new Set<() => void>();
   private readonly records = new Map<string, Chat>();
   private readonly loading = new Map<string, Promise<Chat>>();
-  private readonly edits = new Map<string, ChatUpdate[]>();
+  private readonly edits = new Map<string, StoredChatEdit[]>();
+  private readonly creating = new Map<string, Chat>();
   private readonly deleted = new Set<string>();
   private initializing?: Promise<void>;
+  private localRefresh = 0;
+  private readonly changedLocally = new Set<string>();
 
   constructor(queue: PersistenceQueue, storage = defaultStorage) {
     this.queue = queue;
@@ -63,6 +74,50 @@ export class ChatStore {
     return this.initializing;
   };
 
+  refreshLocal = async (ids: readonly string[]): Promise<void> => {
+    for (const id of ids) this.changedLocally.add(id);
+    const refresh = ++this.localRefresh;
+    await this.initialize();
+    const records = new Map(this.records);
+    const summaries = new Map(this.snapshot.chats.map((chat) => [chat.id, chat]));
+    const loaded = await this.storage.index();
+    const currentIds = new Set(loaded.map((chat) => chat.id));
+    const reloaded = await Promise.all(
+      [...records.keys()]
+        .filter((id) => currentIds.has(id) && this.changedLocally.has(id))
+        .map(async (id) => [id, await this.storage.load(id)] as const),
+    );
+    if (refresh !== this.localRefresh) return;
+    const removed = new Set([...this.changedLocally].filter((id) => !currentIds.has(id) && !this.queue.hasPending(id)));
+    for (const id of removed) this.discardRecord(id);
+    this.changedLocally.clear();
+
+    const preserve = (id: string) =>
+      this.queue.hasPending(id) || this.loading.has(id) || this.records.get(id) !== records.get(id);
+    const local = this.snapshot.chats.filter(
+      (entry) => !removed.has(entry.id) && (preserve(entry.id) || summaries.get(entry.id) !== entry),
+    );
+    for (const id of records.keys()) {
+      if (!currentIds.has(id) && !preserve(id)) this.records.delete(id);
+    }
+    for (const [id, chat] of reloaded) {
+      if (preserve(id)) continue;
+      if (chat) this.records.set(id, chat);
+      else this.records.delete(id);
+    }
+    const localIds = new Set(local.map((entry) => entry.id));
+    this.publish(
+      [...local, ...loaded.filter((entry) => !this.deleted.has(entry.id) && !localIds.has(entry.id))].sort(
+        (a, b) => (b.updated?.getTime() ?? 0) - (a.updated?.getTime() ?? 0),
+      ),
+    );
+  };
+
+  private discardRecord(id: string): void {
+    this.records.delete(id);
+    this.loading.delete(id);
+  }
+
   private put(chat: Chat): void {
     this.records.set(chat.id, chat);
     const summary = chatEntry(chat);
@@ -83,14 +138,13 @@ export class ChatStore {
       this.snapshot.chats.filter((chat) => this.queue.hasPending(chat.id)).map((chat) => chat.id),
     );
     for (const id of this.edits.keys()) protectedIds.add(id);
-    for (const id of this.loading.keys()) protectedIds.add(id);
     const visible = remote.filter((chat) => !this.deleted.has(chat.id) && !protectedIds.has(chat.id));
     const remoteIds = new Set(visible.map((chat) => chat.id));
-    for (const id of this.records.keys()) {
-      if (!protectedIds.has(id) && !remoteIds.has(id)) this.records.delete(id);
+    for (const id of new Set([...this.records.keys(), ...this.loading.keys()])) {
+      if (!protectedIds.has(id) && !remoteIds.has(id)) this.discardRecord(id);
     }
     for (const chat of visible) {
-      if (this.records.has(chat.id)) this.records.set(chat.id, chat);
+      if (this.records.has(chat.id) || this.loading.has(chat.id)) this.records.set(chat.id, chat);
     }
     const local = this.snapshot.chats.filter((chat) => protectedIds.has(chat.id));
     this.publish(
@@ -108,15 +162,16 @@ export class ChatStore {
     const promise = this.storage
       .load(id)
       .then((loaded) => {
-        if (this.deleted.has(id)) throw new Error(`Chat ${id} was deleted`);
+        if (this.deleted.has(id) || this.loading.get(id) !== promise) throw new Error(`Chat ${id} was deleted`);
         if (!loaded) throw new Error(`Chat ${id} could not be found`);
+        const current = this.records.get(id);
+        if (current) return current;
         const chat = (this.edits.get(id) ?? []).reduce((current, edit) => edit(current), loaded);
-        this.edits.delete(id);
         this.put(chat);
         return chat;
       })
       .finally(() => {
-        this.loading.delete(id);
+        if (this.loading.get(id) === promise) this.loading.delete(id);
       });
     this.loading.set(id, promise);
     return promise;
@@ -124,8 +179,9 @@ export class ChatStore {
 
   createChat = async (id: string = crypto.randomUUID()): Promise<Chat> => {
     const chat: Chat = { id, created: new Date(), updated: new Date(), model: null, messages: [] };
+    this.creating.set(id, chat);
     this.put(chat);
-    this.queue.schedule(chat.id, () => this.storage.store(chat));
+    this.scheduleSave(id);
     await this.queue.flushRecord(chat.id);
     if (this.deleted.has(chat.id)) throw new Error(`Chat ${chat.id} was deleted`);
     return this.records.get(chat.id) ?? chat;
@@ -134,32 +190,67 @@ export class ChatStore {
   updateChat = (id: string, updater: (chat: Chat) => Partial<Chat>, options?: { preserveDates?: boolean }): void => {
     if (this.deleted.has(id)) return;
     const updated = new Date();
-    const edit: ChatUpdate = (chat) => ({
-      ...chat,
-      ...updater(chat),
-      id,
-      ...(options?.preserveDates ? {} : { updated }),
-    });
+    let patch: Partial<Chat> | undefined;
+    let transcriptBase: Chat["messages"] | undefined;
+    const edit: StoredChatEdit = (chat, onTranscriptEdit) => {
+      if (!patch) {
+        patch = updater(chat);
+        // A replacement transcript belongs to the version it was built from.
+        // Field-only edits can keep the base of the latest saved transcript.
+        if ("messages" in patch && !("baseSeq" in patch)) patch = { ...patch, baseSeq: chat.baseSeq };
+        if (patch.messages) transcriptBase = chat.messages;
+      }
+      if (transcriptBase) onTranscriptEdit?.(transcriptBase);
+      return { ...chat, ...patch, id, ...(options?.preserveDates ? {} : { updated }) };
+    };
+    this.edits.set(id, [...(this.edits.get(id) ?? []), edit]);
     const cached = this.records.get(id);
-    if (cached) {
-      const next = edit(cached);
-      this.put(next);
-      this.queue.schedule(id, () => this.storage.store(next));
-    } else {
-      this.edits.set(id, [...(this.edits.get(id) ?? []), edit]);
-      // Register immediately so backup/flush includes edits waiting on a read.
-      this.queue.schedule(id, async () => {
-        if (this.deleted.has(id)) return;
-        await this.loadChat(id);
-        if (!this.deleted.has(id)) await this.storage.store(this.records.get(id)!);
-      });
-    }
+    if (cached) this.put(edit(cached));
+    this.scheduleSave(id);
   };
+
+  private scheduleSave(id: string): void {
+    this.queue.schedule(id, async () => {
+      const creating = this.creating.get(id);
+      const saving = this.edits.get(id) ?? [];
+      if (!creating && !saving.length) return;
+      const applyEdits: StoredChatEdit = (chat, onTranscriptEdit) =>
+        saving.reduce((value, apply) => apply(value, onTranscriptEdit), chat);
+      let saved: Chat | undefined;
+      if (creating) {
+        saved = applyEdits(creating);
+        await this.storage.store(saved);
+        if (this.creating.get(id) !== creating) return;
+        this.creating.delete(id);
+      } else {
+        saved = await this.storage.update(id, applyEdits);
+        const cached = this.records.get(id);
+        let transcriptEdit = false;
+        if (!saved && cached) applyEdits(cached, () => (transcriptEdit = true));
+        // New messages queued before another tab or device deleted the chat recreate it.
+        if (!saved && transcriptEdit && cached && !this.deleted.has(id)) {
+          await this.storage.store(cached);
+          saved = cached;
+        }
+      }
+      const queued = this.edits.get(id) ?? [];
+      if (this.deleted.has(id) || (saving.length && queued[0] !== saving[0])) return;
+      const remaining = queued.slice(saving.length);
+      if (remaining.length) this.edits.set(id, remaining);
+      else this.edits.delete(id);
+      if (saved) this.put(remaining.reduce((value, apply) => apply(value), saved));
+      else {
+        this.discardRecord(id);
+        this.publish(this.snapshot.chats.filter((entry) => entry.id !== id));
+      }
+    });
+  }
 
   deleteChat = async (id: string): Promise<void> => {
     this.deleted.add(id);
+    this.creating.delete(id);
     this.edits.delete(id);
-    this.records.delete(id);
+    this.discardRecord(id);
     this.publish(this.snapshot.chats.filter((chat) => chat.id !== id));
     this.queue.schedule(id, () => this.storage.remove(id));
     await this.queue.flushRecord(id);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent } from "../types/agent";
 import { MemoryOpfs } from "@/shared/lib/test-support/memoryOpfs";
-import { loadAgent, loadAgents, storeAgent, parseAgentMd, serializeAgentMd } from "./agentStorage";
+import { loadAgent, loadAgents, storeAgent, updateStoredAgent, parseAgentMd, serializeAgentMd } from "./agentStorage";
 
 const memory = new MemoryOpfs();
 const agent = (): Agent => ({
@@ -161,7 +161,7 @@ describe("agent storage", () => {
     });
   });
 
-  it("persists empty text and clears removed segments instead of loading stale data", async () => {
+  it.each(["store", "update"])("%s persists empty text and clears removed segments", async (operation) => {
     const value = agent();
     value.files = [
       {
@@ -175,7 +175,9 @@ describe("agent storage", () => {
       },
     ];
     await storeAgent(value);
-    await storeAgent({ ...value, files: [{ ...value.files[0], text: "", segments: [] }] });
+    const edit = (current: Agent) => ({ ...current, files: [{ ...current.files![0], text: "", segments: [] }] });
+    if (operation === "store") await storeAgent(edit(value));
+    else await updateStoredAgent(value.id, edit);
     const file = (await loadAgent(value.id))!.files![0];
     expect(file.text).toBe("");
     expect(file.segments).toBeUndefined();
@@ -203,6 +205,129 @@ describe("agent storage", () => {
     expect(await memory.files.get("agents/agent/MEMORY.md")!.text()).toBe("Remember");
   });
 
+  it("keeps partially restored files when saving an unrelated agent edit", async () => {
+    await storeAgent(agent());
+    const index = "agents/agent/files/index.json";
+    const content = "agents/agent/files/restoring/content.txt";
+    memory.put(index, JSON.stringify(["restoring"]));
+    memory.put(content, "Already restored bytes");
+
+    await updateStoredAgent("agent", (current) => ({ ...current, name: "Renamed" }));
+
+    expect(await memory.files.get(index)?.text()).toBe('["restoring"]');
+    expect(await memory.files.get(content)?.text()).toBe("Already restored bytes");
+    memory.put(
+      "agents/agent/files/restoring/metadata.json",
+      JSON.stringify({
+        id: "restoring",
+        name: "Restored.txt",
+        uploadedAt: "2026-01-01",
+        status: "completed",
+        progress: 100,
+      }),
+    );
+    expect(await loadAgent("agent")).toMatchObject({ name: "Renamed", files: [{ text: "Already restored bytes" }] });
+  });
+
+  it("renames an agent during a partial embedding restore without changing the document", async () => {
+    const value = agent();
+    await storeAgent({
+      ...value,
+      files: [
+        {
+          id: "restoring",
+          name: "Document.txt",
+          uploadedAt: new Date(),
+          status: "completed",
+          progress: 100,
+          text: "document text",
+          segments: [{ text: "old segment", vector: [1] }],
+        },
+      ],
+    });
+    const path = "agents/agent/files/restoring";
+    const oldVectors = memory.files.get(`${path}/embeddings.bin`);
+    const newTexts = '["first segment","second segment"]';
+    memory.put(`${path}/segments.json`, newTexts);
+
+    const updated = await updateStoredAgent(value.id, (current) => ({ ...current, name: "Renamed" }));
+    expect(updated).toMatchObject({ name: "Renamed", files: [{ text: "document text" }] });
+    expect(updated?.files?.[0].segments).toBeUndefined();
+    expect(memory.files.get(`${path}/embeddings.bin`)).toBe(oldVectors);
+    expect(await memory.files.get(`${path}/segments.json`)?.text()).toBe(newTexts);
+
+    memory.put(`${path}/embeddings.bin`, new Blob([new Float32Array([1, 2, 3]).buffer]));
+    expect((await loadAgent(value.id))?.files?.[0].segments).toEqual([
+      { text: "first segment", vector: [2] },
+      { text: "second segment", vector: [3] },
+    ]);
+  });
+
+  it.each(["pending", "processing"] as const)("saves progress without interrupting a %s document", async (status) => {
+    const value = agent();
+    const uploadedAt = new Date();
+    await storeAgent({
+      ...value,
+      files: [
+        { id: "active", name: "Active.txt", uploadedAt, status, progress: 10 },
+        { id: "interrupted", name: "Interrupted.txt", uploadedAt, status, progress: 10 },
+      ],
+    });
+    const isFileActive = (agentId: string, fileId: string) => agentId === value.id && fileId === "active";
+
+    const updated = await updateStoredAgent(
+      value.id,
+      (current) => ({
+        ...current,
+        files: current.files?.map((file) => (file.id === "active" ? { ...file, progress: 20 } : file)),
+      }),
+      isFileActive,
+    );
+
+    expect(updated?.files).toMatchObject([
+      { id: "active", status, progress: 20 },
+      { id: "interrupted", status: "error", progress: 0 },
+    ]);
+    const metadata = await memory.files.get("agents/agent/files/active/metadata.json")!.text();
+    expect(JSON.parse(metadata)).toMatchObject({ status, progress: 20 });
+    expect((await loadAgents(isFileActive))[0].files).toEqual(updated?.files);
+    expect((await loadAgent(value.id))?.files?.[0]).toMatchObject({ status: "error", progress: 0 });
+  });
+
+  it.each(["agent name", "document progress"])("preserves document bytes restored during a %s edit", async (field) => {
+    await storeAgent(agent());
+    const directory = "agents/agent/files/restoring";
+    const content = `${directory}/content.txt`;
+    const segments = `${directory}/segments.json`;
+    memory.put("agents/agent/files/index.json", '["restoring"]');
+    memory.put(segments, '["Restored segment"]');
+    memory.put(
+      `${directory}/metadata.json`,
+      JSON.stringify({
+        id: "restoring",
+        name: "Restored.txt",
+        uploadedAt: "2026-01-01",
+        status: "completed",
+        progress: 100,
+      }),
+    );
+    // The document's metadata arrived first. Restore its text after the edit read the missing file.
+    memory.beforeSnapshotRead = async (path) => {
+      if (path === segments && !memory.files.has(content)) memory.put(content, "Concurrently restored text");
+    };
+
+    const updated = await updateStoredAgent("agent", (current) =>
+      field === "agent name"
+        ? { ...current, name: "Renamed" }
+        : { ...current, files: current.files?.map((file) => ({ ...file, progress: 99 })) },
+    );
+
+    expect(updated).toMatchObject(field === "agent name" ? { name: "Renamed" } : { files: [{ progress: 99 }] });
+    const restored = memory.files.get(content);
+    expect(await restored?.text()).toBe("Concurrently restored text");
+    expect(await memory.files.get(segments)?.text()).toBe('["Restored segment"]');
+  });
+
   it("does not mutate storage while normalizing older file paths during loading", async () => {
     memory.put("agents/agent/AGENTS.md", serializeAgentMd(agent()));
     memory.put(
@@ -220,7 +345,7 @@ describe("agent storage", () => {
     expect(memory.closed).toEqual([]);
   });
 
-  it("rejects truncated embeddings instead of constructing silently truncated vectors", async () => {
+  it("keeps the agent visible while excluding truncated vectors from search", async () => {
     const value = agent();
     value.files = [
       {
@@ -234,7 +359,7 @@ describe("agent storage", () => {
     ];
     await storeAgent(value);
     memory.put("agents/agent/files/file/embeddings.bin", new Blob([new Float32Array([2, 1])]));
-    await expect(loadAgent("agent")).rejects.toThrow("Invalid embeddings");
+    expect(await loadAgent("agent")).toMatchObject({ name: value.name, files: [{ segments: undefined }] });
   });
 
   it("restores all previous agent files when a later metadata write fails", async () => {

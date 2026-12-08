@@ -16,12 +16,15 @@ import (
 )
 
 type Graph struct {
-	DriveID                  string
-	UploadURL                string
-	FailReadName             string
-	Mu                       sync.Mutex
-	Folders                  map[string]map[string][]byte
-	FailIndex                bool
+	DriveID      string
+	UploadURL    string
+	FailReadName string
+	Mu           sync.Mutex
+	Folders      map[string]map[string][]byte
+	FailIndex    bool
+	// RacyIfMatch checks index preconditions before a delay, like OneDrive, so
+	// overlapping writes with the same If-Match can all succeed.
+	RacyIfMatch              bool
 	Revisions                map[string]int
 	NextRevision             int
 	UploadData               []byte
@@ -50,6 +53,9 @@ func (g *Graph) RoundTrip(r *http.Request) (*http.Response, error) {
 	if id, ok := strings.CutPrefix(path, "items/"); ok && strings.HasSuffix(id, "/content") && strings.Contains(id, "!") {
 		folder, name, _ := strings.Cut(strings.TrimSuffix(id, "/content"), "!")
 		path = "items/" + folder + ":/" + name + ":/content"
+	} else if ok && strings.Contains(id, "!") {
+		folder, name, _ := strings.Cut(id, "!")
+		path = "items/" + folder + ":/" + name
 	}
 	if g.Revisions == nil {
 		g.Revisions = map[string]int{}
@@ -152,7 +158,11 @@ func (g *Graph) RoundTrip(r *http.Request) (*http.Response, error) {
 			key := folder + "!" + name
 			etag := func() string { return fmt.Sprintf(`"%d"`, g.Revisions[key]) }
 			item := func() {
-				meta := map[string]any{"id": key, "eTag": etag(), "size": len(files[name])}
+				modified, ok := g.Modified[key]
+				if !ok {
+					modified = time.Now()
+				}
+				meta := map[string]any{"id": key, "eTag": etag(), "size": len(files[name]), "lastModifiedDateTime": modified}
 				if strings.Contains(r.URL.Query().Get("$select"), "file") {
 					meta["file"] = map[string]any{"hashes": map[string]string{"quickXorHash": QuickXor(files[name])}}
 				}
@@ -173,10 +183,16 @@ func (g *Graph) RoundTrip(r *http.Request) (*http.Response, error) {
 					item()
 				}
 			case "PUT":
+				current := etag()
+				if name == "index.json" && g.RacyIfMatch {
+					g.Mu.Unlock()
+					time.Sleep(5 * time.Millisecond)
+					g.Mu.Lock()
+				}
 				_, exists := files[name]
 				if name == "index.json" && g.FailIndex {
 					status = 500
-				} else if r.Header.Get("If-Match") != "" && (!exists || r.Header.Get("If-Match") != etag()) {
+				} else if r.Header.Get("If-Match") != "" && (!exists || r.Header.Get("If-Match") != current) {
 					status = 412
 				} else if exists && (r.Header.Get("If-None-Match") == "*" || r.URL.Query().Get("@microsoft.graph.conflictBehavior") == "fail") {
 					status = 409
@@ -188,8 +204,14 @@ func (g *Graph) RoundTrip(r *http.Request) (*http.Response, error) {
 					status = 201
 				}
 			case "DELETE":
-				delete(files, name)
-				status = 204
+				if _, ok := files[name]; !ok {
+					status = 404
+				} else if match := r.Header.Get("If-Match"); match != "" && match != etag() {
+					status = 412
+				} else {
+					delete(files, name)
+					status = 204
+				}
 			default:
 				status = 405
 			}
