@@ -48,6 +48,23 @@ async function open(page: Page, query = "") {
   await page.goto(`/tests/browser/fixtures/react-ui.html${query}`, { waitUntil: "domcontentloaded" });
 }
 
+/** Dispatches a paste and, like a browser, inserts the text unless the page handled it. */
+async function paste(input: Locator, text: string, options: { html?: string; image?: boolean } = {}) {
+  await input.evaluate(
+    (element, { text, html, image }) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      if (html) clipboardData.setData("text/html", html);
+      if (image) clipboardData.items.add(new File(["thumbnail"], "image.png", { type: "image/png" }));
+      const handled = !element.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+      if (!handled) document.execCommand("insertText", false, text.replace(/\r\n?/g, "\n"));
+    },
+    { text, ...options },
+  );
+}
+
 /** Canvas opens on its create page; earlier work is picked from the filmstrip. */
 async function pickFromStrip(page: Page, name: string) {
   await page.getByRole("option", { name }).getByRole("button", { name }).click();
@@ -64,14 +81,8 @@ for (const existingChat of [false, true]) {
         const input = page.getByRole("textbox", { name: "Chat message input" });
         await expect(input).toBeEnabled();
         const pasted = "Page heading\r\nA paragraph copied from a webpage.\rAnother paragraph.\n".repeat(repeats);
-        await input.evaluate((element, text) => {
-          const clipboardData = new DataTransfer();
-          clipboardData.setData("text/plain", text);
-          clipboardData.setData("text/html", "<h1>Page heading</h1><p>A paragraph</p>");
-          // Some sources also include an image representation of the selection.
-          clipboardData.items.add(new File(["thumbnail"], "image.png", { type: "image/png" }));
-          element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-        }, pasted);
+        // Some sources also include an image representation of the selection.
+        await paste(input, pasted, { html: "<h1>Page heading</h1><p>A paragraph</p>", image: true });
         await expect(input).toHaveValue(pasted.replace(/\r\n?/g, "\n"));
         if (submit === "Enter") await input.press("Enter");
         else await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -117,6 +128,38 @@ test("native webpage clipboard paste clears after Enter submission", async ({ pa
   await expect(input).toHaveValue("");
   await input.fill("Next question");
   await expect(input).toHaveValue("Next question");
+});
+
+test("Edge on Windows: Outlook paste with CRLF line breaks after typed text clears after send", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Simulates Edge on Windows");
+  await open(page, "?seed");
+  await expect(page.locator('[data-role="user"]').getByText("Question 119")).toBeVisible();
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  await expect(input).toBeEnabled();
+  // Edge on Windows fires `change` when a user-edited, focused field is disabled; Chromium on macOS doesn't.
+  await input.evaluate((element: HTMLTextAreaElement) => {
+    let edited = false;
+    element.addEventListener("input", (e) => (edited ||= e.isTrusted));
+    new MutationObserver(() => {
+      if (!element.disabled || !edited) return;
+      edited = false;
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    }).observe(element, { attributes: true, attributeFilter: ["disabled"] });
+  });
+  const mail = "Hallo Team,\r\n\r\nanbei die Zahlen für Q3.\r\n\r\nFreundliche Grüsse\r\nAnna\r\n";
+  await input.focus();
+  await input.pressSequentially("blabla:");
+  await input.press("Shift+Enter");
+  // Synthetic paste keeps the CRLF line breaks a Windows clipboard delivers.
+  await paste(input, mail);
+  await expect(input).toHaveValue(`blabla:\n${mail.replace(/\r\n/g, "\n")}`);
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue("");
 });
 
 for (const outcome of ["error", "cancel"] as const) {

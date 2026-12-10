@@ -679,39 +679,22 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
                       ? `${completion.listId}-${completion.activeIndex}`
                       : undefined
                   }
-                  onPaste={async (e) => {
-                    e.preventDefault();
-
-                    const text = e.clipboardData.getData("text/plain");
+                  onPaste={(e) => {
+                    // Paste text natively; inserting it via state keeps CRLF that the textarea normalizes.
+                    if (e.clipboardData.getData("text/plain").trim()) return;
 
                     // Any pasted file (image, doc, media, …) routes to handleFiles,
                     // which decides inline-vision vs artifacts. Read synchronously —
                     // clipboard items are only valid during the event.
+                    // Apps like PowerPoint/Excel also put a rendered image of the selection
+                    // on the clipboard; with real text present it's ignored above.
                     const fileItems = Array.from(e.clipboardData.items)
                       .filter((item) => item.kind === "file")
                       .map((item) => item.getAsFile())
                       .filter(Boolean) as File[];
-
-                    // Apps like PowerPoint/Excel put a rendered image of the selection
-                    // on the clipboard alongside the actual text. When real text is
-                    // present, prefer it and ignore the image thumbnail; only route to
-                    // handleFiles when there's no usable text (a genuine file/image paste).
-                    if (fileItems.length > 0 && !text.trim()) {
-                      await handleFiles(fileItems);
-                      return;
-                    }
-
-                    if (text.trim()) {
-                      const input = e.currentTarget;
-                      const selectionStart = input.selectionStart ?? content.length;
-                      const selectionEnd = input.selectionEnd ?? content.length;
-                      const nextContent = `${content.slice(0, selectionStart)}${text}${content.slice(selectionEnd)}`;
-                      setContent(nextContent);
-
-                      requestAnimationFrame(() => {
-                        const nextPosition = selectionStart + text.length;
-                        input.setSelectionRange(nextPosition, nextPosition);
-                      });
+                    if (fileItems.length > 0) {
+                      e.preventDefault();
+                      void handleFiles(fileItems);
                     }
                   }}
                   aria-label="Chat message input"
