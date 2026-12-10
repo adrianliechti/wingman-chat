@@ -332,6 +332,8 @@ export interface SyncActivity {
   pendingCount: number;
   lastSyncAt: string | null; // ISO
   lastError: string | null;
+  /** Pending chats whose last upload attempt failed. */
+  failedChats: { id: string; title?: string; error: string }[];
 }
 
 export class ChatSync {
@@ -356,7 +358,15 @@ export class ChatSync {
   private readonly retentionDays?: number;
   private readonly dek: RootKey;
 
-  private activity: SyncActivity = { syncing: false, pendingCount: 0, lastSyncAt: null, lastError: null, progress: [] };
+  private activity: SyncActivity = {
+    syncing: false,
+    pendingCount: 0,
+    lastSyncAt: null,
+    lastError: null,
+    failedChats: [],
+    progress: [],
+  };
+  private chatErrors = new Map<string, string>();
   // A successful upload cannot confirm that a failed restore has recovered, or vice versa.
   private errors: Record<SyncProgress["direction"], string | null> = { restore: null, backup: null };
   private progress = new SyncProgressTracker(() => this.setActivity({}));
@@ -407,7 +417,7 @@ export class ChatSync {
   }
 
   private setActivity(
-    patch: Partial<Omit<SyncActivity, "syncing" | "progress">>,
+    patch: Partial<Omit<SyncActivity, "syncing" | "progress" | "failedChats">>,
     direction: SyncProgress["direction"] = "backup",
   ): void {
     if (patch.lastError !== undefined) this.errors[direction] = patch.lastError;
@@ -417,6 +427,10 @@ export class ChatSync {
       pendingCount: new Set([...this.pendingTargets.keys(), ...this.deletions.keys()]).size,
       ...patch,
       lastError: this.errors.restore ?? this.errors.backup,
+      failedChats: [...this.chatErrors].flatMap(([id, error]) => {
+        const target = this.pendingTargets.get(id);
+        return target ? [{ id, title: target.customTitle || target.title, error }] : [];
+      }),
       progress,
       syncing: progress.length > 0,
     };
@@ -965,6 +979,18 @@ export class ChatSync {
   /** Compute the delta for one chat and post it (caller holds the chat lock).
    *  Returns true on success (or no-op), false on network/persistent conflict. */
   private async flushChat(chatId: string, append = api.appendEvents): Promise<boolean> {
+    const flushed = await this.flushChatOnce(chatId, append);
+    if (flushed) this.chatErrors.delete(chatId);
+    return flushed;
+  }
+
+  private failChat(chatId: string, err: unknown): void {
+    const message = errorMessage(err);
+    this.chatErrors.set(chatId, message);
+    this.setActivity({ lastError: message });
+  }
+
+  private async flushChatOnce(chatId: string, append: typeof api.appendEvents): Promise<boolean> {
     const target = this.pendingTargets.get(chatId);
     if (!target) return true;
 
@@ -972,7 +998,7 @@ export class ChatSync {
     try {
       entries = await this.resolveEntries(chatId);
     } catch (err) {
-      this.setActivity({ lastError: errorMessage(err) });
+      this.failChat(chatId, err);
       console.warn(`chatSync.flushChat(${chatId}): conflict resolution failed`, err);
       return false;
     }
@@ -994,7 +1020,7 @@ export class ChatSync {
         this.scheduleUploadRetry(err.retryAfterMs);
         return false;
       }
-      this.setActivity({ lastError: errorMessage(err) });
+      this.failChat(chatId, err);
       console.warn(`chatSync.flushChat(${chatId}): post failed`, err);
       return false;
     }

@@ -21,6 +21,7 @@ import {
 import { Fragment, useCallback, useEffect, useId, useState } from "react";
 import { useAgents } from "@/features/agent/hooks/useAgents";
 import { useChatActions, useChatList } from "@/features/chat/hooks/useChat";
+import { useChatNavigate } from "@/features/chat/hooks/useChatNavigate";
 import { usePlugins } from "@/features/plugins/hooks/usePlugins";
 import { useSettings } from "@/features/settings/hooks/useSettings";
 import { themeOptions } from "@/features/settings/lib/appearance";
@@ -157,6 +158,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
   } = useSettings();
   const { chats } = useChatList();
   const { deleteChat, stopStreaming } = useChatActions();
+  const { openChat } = useChatNavigate();
   const {
     inputDeviceId,
     outputDeviceId,
@@ -743,6 +745,17 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
                               />
                             )}
                             showHeading={false}
+                            failedChatActions={{
+                              title: (id) => {
+                                const entry = chats.find((chat) => chat.id === id);
+                                return entry?.customTitle || entry?.title;
+                              },
+                              open: (id) => {
+                                onClose();
+                                openChat(id);
+                              },
+                              remove: deleteChat,
+                            }}
                             dangerDisabled={isExporting || isRestoring}
                             dangerActions={
                               <>

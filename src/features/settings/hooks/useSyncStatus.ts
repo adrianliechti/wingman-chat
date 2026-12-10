@@ -23,6 +23,7 @@ interface SyncStatus {
   pendingCount: number;
   lastSyncAt: string | null;
   lastError: string | null;
+  failedChats: SyncActivity["failedChats"];
   localOnly: string[];
   pinProtected: boolean;
   passkeyProtected: boolean;
@@ -109,6 +110,7 @@ export function useSyncStatus(): SyncStatus {
     pendingCount: (chat?.pendingCount ?? 0) + (files?.pendingCount ?? 0),
     lastSyncAt,
     lastError: initError ?? files?.lastError ?? chat?.lastError ?? null,
+    failedChats: chat?.failedChats ?? [],
     localOnly: files?.localOnly ?? [],
     pinProtected,
     passkeyProtected,

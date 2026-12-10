@@ -204,6 +204,23 @@ it("keeps the pre-migration record when turning on backup converts an older chat
   expect(await readJson("chats/chat/chat.json")).toHaveProperty("version");
 });
 
+it("names the chat that cannot be backed up until it uploads or is deleted", async () => {
+  const content = "x".repeat(33 * 1024 * 1024);
+  await stashPendingTarget({ ...chat(), id: "huge", messages: [userMessage(content)] });
+  await stashPendingTarget({ ...chat(), id: "fine" });
+  const sync = await ChatSync.create({ userId: "user", accountId: "user", dek: await generateStoreKey() });
+  let activity!: SyncActivity;
+  sync.subscribeActivity((value) => (activity = value));
+  await sync.flushPending();
+
+  expect(activity.failedChats).toEqual([
+    { id: "huge", title: undefined, error: expect.stringContaining("too large to sync") },
+  ]);
+  vi.mocked(api.deleteChat).mockResolvedValue();
+  await sync.deleteChat("huge");
+  await vi.waitFor(() => expect(activity.failedChats).toEqual([]));
+});
+
 it("flushes only announced chats between full scans", async () => {
   await stashPendingTarget({ ...chat(), id: "a" });
   await stashPendingTarget({ ...chat(), id: "b" });

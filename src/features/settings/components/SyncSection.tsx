@@ -5,6 +5,8 @@ import {
   EllipsisVertical,
   LoaderCircle,
   Lock,
+  MessageSquare,
+  MessageSquareWarning,
   Power,
   RefreshCw,
   Trash2,
@@ -41,12 +43,19 @@ const BACKUP_HEALTH_TITLES: Partial<Record<SyncHealth, string>> = {
   error: "Backup needs attention",
 };
 
+interface FailedChatActions {
+  title: (chatId: string) => string | undefined;
+  open: (chatId: string) => void;
+  remove: (chatId: string) => void;
+}
+
 interface SyncSectionProps {
   showHeading?: boolean;
   renderHeader?: (actions: ReactNode) => ReactNode;
   children?: ReactNode;
   dangerActions?: ReactNode;
   dangerDisabled?: boolean;
+  failedChatActions?: FailedChatActions;
 }
 
 export function SyncSection({
@@ -55,6 +64,7 @@ export function SyncSection({
   dangerDisabled = false,
   showHeading = true,
   renderHeader,
+  failedChatActions,
 }: SyncSectionProps) {
   const {
     session: status,
@@ -63,6 +73,7 @@ export function SyncSection({
     progress,
     lastSyncAt,
     lastError,
+    failedChats,
     localOnly,
     pinProtected,
     passkeyProtected,
@@ -287,9 +298,11 @@ export function SyncSection({
   const settingUp =
     (setupStep === "pin" && (status === "setup" || busy)) || (status === "ready" && setupStep === "passkey");
   const description = active
-    ? health === "error" || health === "pending"
-      ? ACTIVE_BACKUP_DESCRIPTIONS[health]
-      : ""
+    ? health === "error" && failedChats.some((chat) => chat.error === lastError)
+      ? `${failedChats.length === 1 ? "A chat" : "Some chats"} can't be backed up. Other changes keep syncing.`
+      : health === "error" || health === "pending"
+        ? ACTIVE_BACKUP_DESCRIPTIONS[health]
+        : ""
     : status === "locked"
       ? recovering
         ? "Restore your online backup to bring your data to this browser."
@@ -467,7 +480,76 @@ export function SyncSection({
               {busy ? "Switching…" : "Use with my account"}
             </button>
           )}
-          {active && lastError && (
+          {active && failedChats.length > 0 && (
+            <details className="group min-w-0 space-y-2">
+              <summary className="grid w-fit cursor-pointer list-none grid-cols-[0.875rem_auto_0.875rem] items-center gap-x-2.5 rounded text-xs font-medium text-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500 dark:text-neutral-100 [&::-webkit-details-marker]:hidden">
+                <MessageSquareWarning size={14} aria-hidden="true" className="text-amber-600 dark:text-amber-500" />
+                {failedChats.length === 1 ? "1 chat isn't backed up" : `${failedChats.length} chats aren't backed up`}
+                <ChevronDown
+                  size={14}
+                  aria-hidden="true"
+                  className="-ml-1.5 -rotate-90 text-neutral-500 transition-transform group-open:rotate-0 dark:text-neutral-400"
+                />
+              </summary>
+              <p className="pl-6 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                {failedChats.length === 1 ? "It's" : "They're"} only saved on this device. Open a chat to review it, or
+                delete it if you no longer need it.
+              </p>
+              <ul className="divide-y divide-neutral-200/60 dark:divide-neutral-800/60">
+                {failedChats.map(({ id, title: syncedTitle, error }) => {
+                  const title = failedChatActions?.title(id) || syncedTitle || "Untitled chat";
+                  const reason = error.split(/(?<=\.)\s/)[0].replace(/\.$/, "");
+                  return (
+                    <li key={id} className="grid grid-cols-[0.875rem_minmax(0,1fr)_auto] items-center gap-x-2.5 py-2">
+                      <MessageSquare size={14} aria-hidden="true" className="text-neutral-500 dark:text-neutral-400" />
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="block truncate text-xs font-medium text-neutral-800 dark:text-neutral-100">
+                          {title}
+                        </span>
+                        <span
+                          title={error}
+                          className="line-clamp-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400"
+                        >
+                          {reason}
+                        </span>
+                      </div>
+                      {failedChatActions && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => failedChatActions.open(id)}
+                            aria-label={`Open ${title}`}
+                            className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500 dark:border-neutral-600 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${title}`}
+                            title="Delete chat"
+                            onClick={() => {
+                              void confirm({
+                                title: "Delete chat?",
+                                message: `"${title}" isn't backed up. Deleting it removes it from this device permanently.`,
+                                confirmLabel: "Delete chat",
+                                danger: true,
+                              }).then((ok) => {
+                                if (ok) failedChatActions.remove(id);
+                              });
+                            }}
+                            className="rounded-lg border border-neutral-300 p-1.5 text-neutral-500 transition-colors hover:border-red-300 hover:bg-red-50/50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500 dark:border-neutral-600 dark:text-neutral-400 dark:hover:border-red-800 dark:hover:bg-red-950/30 dark:hover:text-red-400"
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          )}
+          {active && lastError && !failedChats.some((chat) => chat.error === lastError) && (
             <details className="min-w-0 text-xs text-neutral-500 dark:text-neutral-400">
               <summary className="w-fit cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500">
                 Error details
