@@ -282,7 +282,13 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
                     />
                   )}
                   {currentStepId === "identity" && (
-                    <IdentityStep instructions={state.instructions} dispatch={dispatch} />
+                    <IdentityStep
+                      instructions={state.instructions}
+                      dispatch={dispatch}
+                      showName={nameStepId === "identity"}
+                      name={state.name}
+                      showValidation={state.showValidation}
+                    />
                   )}
                   {currentStepId === "plugins" && (
                     <PluginsStep selectedPlugins={state.selectedPlugins} dispatch={dispatch} />
