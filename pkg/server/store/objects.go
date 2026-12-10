@@ -197,7 +197,11 @@ func (h *Handler) handleDeleteFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	deletes := make([]store.FileDelete, len(body.Files))
 	for i, entry := range body.Files {
-		deletes[i] = store.FileDelete{ID: entry.ID, IfMatch: strings.Trim(strings.TrimSpace(entry.IfMatch), `"`)}
+		ifMatch := strings.Trim(strings.TrimSpace(entry.IfMatch), `"`)
+		if strings.TrimSpace(entry.IfNoneMatch) == "*" {
+			ifMatch = "*"
+		}
+		deletes[i] = store.FileDelete{ID: entry.ID, IfMatch: ifMatch}
 	}
 	deleted, err := h.store.DeleteFiles(r.Context(), deletes)
 	if err != nil {

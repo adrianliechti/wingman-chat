@@ -290,7 +290,7 @@ func (p *Provider) DeleteObject(ctx context.Context, kind store.ObjectKind, id s
 	if !ok {
 		return nil
 	}
-	if ifMatch != "" && ifMatch != "*" && ifMatch != old.ETag {
+	if !matches(ifMatch, old.ETag, true) {
 		return store.ErrObjectConflict
 	}
 	delete(objects, id)
@@ -323,7 +323,7 @@ func (p *Provider) DeleteFiles(ctx context.Context, deletes []store.FileDelete) 
 	var names []string
 	for i, d := range deletes {
 		old, ok := state.Files[d.ID]
-		if ok && d.IfMatch != "" && d.IfMatch != "*" && d.IfMatch != old.ETag {
+		if ok && !matches(d.IfMatch, old.ETag, true) {
 			continue
 		}
 		deleted[i] = true

@@ -61,7 +61,8 @@ function mockDeletes() {
   });
   vi.mocked(api.deleteFiles).mockImplementation(async (files) =>
     files.map((file) => {
-      if (file.ifMatch && remote.get(file.id)?.etag !== file.ifMatch) return false;
+      const current = remote.get(file.id);
+      if (current && file.ifMatch && current.etag !== file.ifMatch) return false;
       return remote.delete(file.id) || true;
     }),
   );

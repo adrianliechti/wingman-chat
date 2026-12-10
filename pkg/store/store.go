@@ -171,8 +171,9 @@ type Provider interface {
 	DeleteFiles(ctx context.Context, deletes []FileDelete) ([]bool, error)
 
 	// DeleteObject removes encrypted content. Missing objects return nil.
-	// ifMatch is empty or "*" for an unconditional delete, or an ETag that must
-	// match the current object; a mismatch returns ErrObjectConflict.
+	// ifMatch follows PutObject: empty for an unconditional delete, "*" to
+	// delete only an absent object, or an ETag that must match the current
+	// object; a failed precondition returns ErrObjectConflict.
 	DeleteObject(ctx context.Context, kind ObjectKind, id string, ifMatch string) error
 
 	// BlobExists checks attachment availability without downloading its content.
