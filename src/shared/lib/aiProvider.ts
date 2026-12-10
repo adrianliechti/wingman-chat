@@ -1,7 +1,6 @@
 import { createModel, extendAdapter } from "@tanstack/ai";
 import {
   type OpenAIChatModel,
-  type OpenAITextConfig,
   createOpenaiEmbedding,
   createOpenaiSpeech,
   createOpenaiTranscription,
@@ -15,7 +14,7 @@ import { GatewayTextAdapter } from "./gatewayText";
 function createGatewayChat<TModel extends OpenAIChatModel>(
   model: TModel,
   apiKey: string,
-  config?: Omit<OpenAITextConfig, "apiKey">,
+  config?: Omit<ConstructorParameters<typeof GatewayTextAdapter<TModel>>[0], "apiKey">,
 ) {
   // The gateway deliberately preserves tool schemas with strict: false across
   // providers, so OpenAI's strict-mode fallback diagnostic is expected here.

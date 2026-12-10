@@ -19,7 +19,7 @@ import { z } from "zod-a2ui";
 import { evaluate, type Scope } from "./expression.ts";
 
 export const A2UI_VERSION = "1.0" as const;
-export const A2UI_SDK_VERSION = "0.16.1";
+export const A2UI_SDK_VERSION = "0.17.0";
 export const BASIC_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 export const WINGMAN_CATALOG_ID = "urn:wingman:inline-ui:catalog:1";
 const string = DynamicStringSchema.describe("REF:#/$defs/DynamicString");
