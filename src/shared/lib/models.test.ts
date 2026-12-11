@@ -381,20 +381,26 @@ describe("reasoning effort levels", () => {
     },
   );
 
-  it.each(["gpt-6.2-astra", "gpt-6.2-sol", "openai/gpt-6.2-astra", "openai.gpt-6-2-sol", "gpt-6.2-sol-2026-11-17"])(
-    "configures the GPT-6.2 reasoning and output limits for %s",
-    (id) => {
-      const [model] = configureModels([{ id, name: id }], []);
-      expect(model).toMatchObject({
-        type: "completer",
-        supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
-        defaultEffort: "medium",
-        maxOutputTokens: 128_000,
-      });
-      expect(minimalEffort(model)).toBe("low");
-      expect(compactThreshold(id)).toBe(272_000);
-    },
-  );
+  it.each([
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "openai/gpt-6.2-astra",
+    "openai.gpt-6-2-sol",
+    "gpt-6.2-sol-2026-11-17",
+    "gpt-6.3-astra",
+    "openai/gpt-6.3-astra",
+    "openai.gpt-6-3-astra",
+  ])("configures the GPT-6.2 and GPT-6.3 reasoning and output limits for %s", (id) => {
+    const [model] = configureModels([{ id, name: id }], []);
+    expect(model).toMatchObject({
+      type: "completer",
+      supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+      defaultEffort: "medium",
+      maxOutputTokens: 128_000,
+    });
+    expect(minimalEffort(model)).toBe("low");
+    expect(compactThreshold(id)).toBe(272_000);
+  });
 
   it.each([
     "gemini-4-hydrogen",
@@ -454,6 +460,8 @@ describe("reasoning effort levels", () => {
       "gpt-6.2-astra-pro",
       "gpt-6.2-sol-pro",
       "gpt-6.2-terra",
+      "gpt-6.3-astra-pro",
+      "gpt-6.3-sol",
       "claude-opus-8",
       "qwen3-embedding-8b",
       "o3-pro",

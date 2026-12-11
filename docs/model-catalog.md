@@ -123,6 +123,12 @@ Reviewed September 23, 2026. Profiles are fallbacks, not an API guarantee, and d
 not extrapolate new major versions. Custom or hosted models can specify their
 own supported efforts instead of inheriting a vendor profile.
 
+- [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+  supports low, medium, high, xhigh, and max fixed reasoning effort. Wingman
+  uses medium for its baseline and bundled slider preset when the gateway
+  exposes the model. Chat and tool calls use the Responses API. The model has a
+  1,050,000-token context window and a 128,000-token output limit. Wingman
+  compacts at 272,000 tokens, the long-input pricing boundary.
 - [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) and
   [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
   support low, medium, high, xhigh, and max. Wingman uses medium as its baseline
@@ -342,6 +348,7 @@ Gemini 4 Neon added November 19, 2026):
 
 | Model                                                                                                                            | Capacity | Default chat budget |
 | -------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------- |
+| [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)                                                     | 128,000  | 64,000              |
 | [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)                                                     | 128,000  | 64,000              |
 | [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)                                                         | 128,000  | 64,000              |
 | [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra)                                                         | 128,000  | 64,000              |

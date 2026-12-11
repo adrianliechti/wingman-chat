@@ -222,9 +222,9 @@
         "label": "Gemini 4 Carbon"
       },
       {
-        "model": "gpt-6.2-astra",
+        "model": "gpt-6.3-astra",
         "effort": "medium",
-        "label": "GPT-6.2 Astra"
+        "label": "GPT-6.3 Astra"
       }
     ]
   },

@@ -59,6 +59,7 @@ type ModelProfile = [
 // Small 4 by version or by its dated API ID; also sets its compaction budget.
 const MISTRAL_SMALL_4 = /\bmistral-small-(?:4(?:\.0)?|2603)(?=$|[/:]|-\d)/;
 const MODEL_PROFILES: ModelProfile[] = [
+  [/\bgpt-?6\.3-astra(?=$|[/:]|-\d{4})/, ["low", "medium", "high", "xhigh", "max"], "medium", 128_000],
   [/\bgpt-?6\.2-(?:astra|sol)(?=$|[/:]|-\d{4})/, ["low", "medium", "high", "xhigh", "max"], "medium", 128_000],
   [/\bgpt-?6\.1-sol(?=$|[/:]|-\d{4})/, ["low", "medium", "high", "xhigh", "max"], "medium", 128_000],
   [/\bgpt-?6\.1-terra(?=$|[/:]|-\d{4})/, ["none", "low", "medium", "high", "xhigh", "max"], "medium", 128_000],
