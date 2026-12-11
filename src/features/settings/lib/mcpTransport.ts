@@ -11,14 +11,17 @@ export function browserMcpTransport(
     initialized: (identity: ServerIdentity) => void;
     notification: (method: string, params?: Record<string, unknown>) => void;
     closed: () => void;
+    sessionLost: () => void;
   },
 ): Transport {
   const handshakes = new Set<JSONRPCRequest["id"]>();
   const bridge: Transport = {
     start: () => transport.start(),
     send: async (message, options) => {
-      if ("id" in message && "method" in message && ["initialize", "server/discover"].includes(message.method))
-        handshakes.add(message.id);
+      const handshake =
+        "id" in message && "method" in message && ["initialize", "server/discover"].includes(message.method);
+      if (handshake) handshakes.add(message.id);
+      const sessionId = transport.sessionId;
       try {
         await transport.send(message, options);
       } catch (error) {
@@ -35,6 +38,7 @@ export function browserMcpTransport(
           bridge.onmessage?.({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
           return;
         }
+        if (!handshake && sessionId && error instanceof SdkHttpError && error.data.status === 404) hooks.sessionLost();
         throw error;
       }
     },

@@ -120,12 +120,25 @@ export class MCPClient implements ToolProvider {
   }
 
   connect(): Promise<void> {
+    return this.startConnection();
+  }
+
+  private startConnection(notifyOnFailure = false): Promise<void> {
     if (this.connecting) return this.connecting;
     if (this.client) return Promise.resolve();
     const version = ++this.connectionVersion;
-    const promise = this.connectInternal(version).finally(() => {
-      if (this.connecting === promise) this.connecting = undefined;
-    });
+    const promise = this.connectInternal(version)
+      .catch(async (error: unknown) => {
+        if (this.connectionVersion === version) {
+          const closing = this.client ? this.disconnect() : undefined;
+          if (notifyOnFailure) this.onDisconnected?.();
+          await closing;
+        }
+        throw error;
+      })
+      .finally(() => {
+        if (this.connecting === promise) this.connecting = undefined;
+      });
     this.connecting = promise;
     return promise;
   }
@@ -188,6 +201,13 @@ export class MCPClient implements ToolProvider {
               this.onDisconnected?.();
             }
           },
+          sessionLost: () => {
+            const activeClient = this.client;
+            if (this.connectionVersion !== version || !activeClient || this.connecting) return;
+            setTimeout(() => {
+              if (this.connectionVersion === version) void this.recoverSession(activeClient).catch(() => {});
+            }, 0);
+          },
         }),
         clientOptions: {
           capabilities: {
@@ -224,13 +244,8 @@ export class MCPClient implements ToolProvider {
     }
     this.client = client;
     this.pendingTransport = undefined;
-    try {
-      await this.loadTools(client, definitions);
-      assertCurrent();
-    } catch (error) {
-      if (this.client === client) await this.disconnect();
-      throw error;
-    }
+    await this.loadTools(client, definitions);
+    assertCurrent();
   }
 
   private async elicit(params: ElicitRequest["params"], signal: AbortSignal): Promise<ElicitResult> {
@@ -314,6 +329,15 @@ export class MCPClient implements ToolProvider {
 
   private notifyApps(kind: AppNotification): void {
     for (const listener of this.appListeners) listener(kind);
+  }
+
+  private async recoverSession(client: NativeMCPClient): Promise<void> {
+    if (this.client !== client) return;
+    const closing = this.disconnect();
+    const version = this.connectionVersion;
+    await closing;
+    if (this.connectionVersion !== version) return;
+    await this.startConnection(true);
   }
 
   private loadTools(client: NativeMCPClient | undefined, definitions: Map<string, MCPTool>): Promise<void> {
