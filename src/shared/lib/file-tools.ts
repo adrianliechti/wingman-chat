@@ -161,16 +161,11 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         preview: toolPreviewPath(toolArgumentPath(args)),
       }),
     },
-    description: `Read a file from the ${opts.spaceName} file space with 1-based line numbers. The header reports the text's UTF-8 BOM and line endings; the displayed text omits the BOM and normalizes newlines. Output is capped at ${opts.maxReadLines} lines or ${opts.maxReadChars} characters. Use offset and limit to page through large files.`,
+    description: `Read a file from the ${opts.spaceName} as numbered lines. The header reports its UTF-8 BOM and line endings; the text omits the BOM and normalizes newlines. Capped at ${opts.maxReadLines} lines or ${opts.maxReadChars} characters: continue from the offset the header returns.`,
     inputSchema: z.strictObject({
-      path: z.string().describe("The absolute virtual path to the file to read."),
-      offset: z.number().int().min(1).describe("1-based line number to start reading from. Defaults to 1.").optional(),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .describe("Positive number of lines to read. Only provide for large files or known ranges.")
-        .optional(),
+      path: z.string().describe("Absolute virtual path, such as /report.md."),
+      offset: z.number().int().min(1).describe("First line, 1-based.").optional(),
+      limit: z.number().int().min(1).describe("Line count. Omit to read to the end or the cap.").optional(),
     }),
     execute: async (args: Record<string, unknown>) => {
       const path = toolArgumentPath(args);
@@ -267,17 +262,10 @@ function createWriteTool(source: WritableFileSource, opts: ResolvedFileToolsOpti
         return [{ code: content, language: path ? artifactLanguage(path) : "text" }];
       },
     },
-    description: [
-      `Write the complete content of one file in the ${opts.spaceName} file space. Use this for a single new file or a deliberate full rewrite; create overwrites an existing file at the same path.`,
-      `Read existing content with ${toolName(opts, "read")} before overwriting unless it is already established by earlier reads or successful writes. Prefer ${toolName(opts, "edit")} for targeted replacements or related multi-file changes and creations.`,
-      "text_format reports the saved text's UTF-8 BOM and line endings.",
-      "Recognized structured formats are saved, then validation findings are reported; a successful save can still need corrections.",
-    ].join("\n"),
+    description: `Write one complete file in the ${opts.spaceName}: a new file or a deliberate full rewrite, replacing any file at that path. Read existing content first unless earlier reads or successful writes established it. Use ${toolName(opts, "edit")} for targeted or multi-file changes. Structured formats are validated after saving: a successful save can still need corrections.`,
     inputSchema: z.strictObject({
-      path: z
-        .string()
-        .describe(`The absolute virtual path in the ${opts.spaceName} file space (for example, /data/output.csv).`),
-      content: z.string().describe("The content of the file to create."),
+      path: z.string().describe("Absolute virtual path, such as /data/output.csv."),
+      content: z.string().describe("Complete file content."),
     }),
     execute: async (args: Record<string, unknown>, execution) => {
       const context = execution?.context;
@@ -670,34 +658,21 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
       },
     },
     description: [
-      `Create or edit one or more text files atomically in the ${opts.spaceName} file space using exact string replacements.`,
-      `Put every independent replacement or multi-file creation you already know about into one edits array; use ${toolName(opts, "create")} for a single new file or a deliberate full rewrite.`,
-      `Use current text established by earlier reads or successful writes; otherwise read the affected content with ${toolName(opts, "read")} first. Never include read output's line-number prefixes in old_string. Each old_string must occur exactly once unless replace_all is true; include enough unchanged surrounding text to make it unique.`,
-      "To create a file (or replace an empty file), use an empty old_string and put its complete content in new_string.",
-      "Entries for the same file run in order, so later entries see earlier replacements. All targets are staged before the atomic commit; if any entry fails, no file changes.",
-      "Preserves an existing UTF-8 BOM and uniform line endings automatically; mixed line endings are normalized. text_formats reports the saved format for each path.",
-      "Minor whitespace/quote/dash differences are tolerated automatically. Recognized structured formats are saved, then validation findings are reported; a successful save can still need corrections.",
+      `Create or edit text files in the ${opts.spaceName} with exact string replacements. Entries apply in order as one atomic batch: if one fails, no file changes. Batch every change you already know.`,
+      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set; an empty old_string creates a file or fills an empty one.`,
+      "Minor whitespace, quote and dash differences are tolerated. An existing UTF-8 BOM and uniform line endings are preserved. Structured formats are validated after saving: a successful save can still need corrections.",
     ].join("\n"),
     inputSchema: z.strictObject({
       edits: z
         .array(
           z.strictObject({
-            path: z.string().describe(`Absolute virtual path in the ${opts.spaceName} file space, such as /report.md.`),
-            old_string: z
-              .string()
-              .describe("Exact text to replace; empty only when creating a file or replacing an empty file."),
-            new_string: z
-              .string()
-              .describe("Replacement text, or complete content for a new file. An empty string deletes matched text."),
-            replace_all: z
-              .boolean()
-              .default(false)
-              .describe("Replace every occurrence instead of requiring a unique match. Defaults to false.")
-              .optional(),
+            path: z.string().describe("Absolute virtual path, such as /report.md."),
+            old_string: z.string().describe("Exact text to replace; empty to create a file."),
+            new_string: z.string().describe("Replacement text, or the new file's complete content."),
+            replace_all: z.boolean().default(false).describe("Replace every occurrence.").optional(),
           }),
         )
-        .min(1)
-        .describe("All file creations and replacements to apply in one atomic transaction."),
+        .min(1),
     }),
     execute: async (args: Record<string, unknown>, execution) => {
       const context = execution?.context;
@@ -796,9 +771,9 @@ function createDeleteTool(source: WritableFileSource, opts: ResolvedFileToolsOpt
         preview: toolPreviewPath(toolArgumentPath(args)),
       }),
     },
-    description: `Delete a file or folder from the ${opts.spaceName} file space. Deleting a folder deletes every file below it.`,
+    description: `Delete a file, or a folder with every file below it, from the ${opts.spaceName}.`,
     inputSchema: z.strictObject({
-      path: z.string().describe(`The absolute virtual file or folder path in the ${opts.spaceName} file space.`),
+      path: z.string().describe("Absolute virtual file or folder path."),
     }),
     execute: async (args: Record<string, unknown>, execution) => {
       const context = execution?.context;
@@ -828,10 +803,10 @@ function createMoveTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         };
       },
     },
-    description: `Move or rename a file or folder within the ${opts.spaceName} file space.`,
+    description: `Move or rename a file or folder within the ${opts.spaceName}.`,
     inputSchema: z.strictObject({
-      from: z.string().describe("The source file or folder path."),
-      to: z.string().describe("The destination file or folder path."),
+      from: z.string().describe("Source path."),
+      to: z.string().describe("Destination path; it must not exist."),
     }),
     execute: async (args: Record<string, unknown>, execution) => {
       const context = execution?.context;
@@ -1009,58 +984,43 @@ function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         preview: fileSearchPreview(args),
       }),
     },
-    description: [
-      `Search file contents in the ${opts.spaceName} file space with JavaScript regular expressions and ripgrep-style options.`,
-      "Use path to scope the search and glob or type to filter files. output_mode is files_with_matches (default) for paths, content for matching lines, or count for occurrences per file.",
-      "Content mode supports -A/-B/-C context. Line numbers are on by default; omit -n unless disabling them. Flag parameter names include the leading hyphen. Set multiline only when a pattern must span lines.",
-      `Search omits a leading BOM and normalizes newlines. Use ${toolName(opts, "read")}'s header or write results to inspect text format, not grep.`,
-    ].join("\n"),
+    description: `Search file contents in the ${opts.spaceName} with a JavaScript regular expression. Matching ignores a leading BOM and normalizes newlines. A partial page returns the skip value that continues it.`,
     inputSchema: z.strictObject({
-      pattern: z
-        .string()
-        .describe(
-          'JavaScript regex source, without / delimiters or flags. For literal dots use \\. in the regex; set "-i" separately for case-insensitive matching.',
-        ),
+      pattern: z.string().describe("JavaScript regex source, without / delimiters or flags."),
       path: z.string().describe('File or directory to search. Defaults to "/".').optional(),
-      glob: z.string().describe('Glob filter for files, such as "*.js" or "**/*.{ts,tsx}".').optional(),
+      glob: z.string().describe('File filter, such as "*.js" or "**/*.{ts,tsx}".').optional(),
       type: z
         .enum(Object.keys(FILE_GREP_TYPES) as [string, ...string[]])
-        .describe(
-          'Supported language/type alias. For other extensions use glob, for example "*.pdf", "*.csv" or "*.txt".',
-        )
+        .describe("File type alias. Use glob for other extensions.")
         .optional(),
       output_mode: z
         .enum(["content", "files_with_matches", "count"])
         .default("files_with_matches")
-        .describe("content shows matching lines; files_with_matches (default) shows paths; count shows counts.")
+        .describe("files_with_matches lists paths, content shows matching lines, count gives matches per file.")
         .optional(),
-      "-B": z.number().int().min(0).describe("Lines shown before each match in content mode.").optional(),
-      "-A": z.number().int().min(0).describe("Lines shown after each match in content mode.").optional(),
-      "-C": z.number().int().min(0).describe("Lines shown before and after each match in content mode.").optional(),
-      "-n": z.boolean().default(true).describe("Show line numbers in content mode. Defaults to true.").optional(),
-      "-i": z.boolean().default(false).describe("Use case-insensitive matching. Defaults to false.").optional(),
+      "-B": z.number().int().min(0).describe("Lines before each match (content).").optional(),
+      "-A": z.number().int().min(0).describe("Lines after each match (content).").optional(),
+      "-C": z.number().int().min(0).describe("Lines before and after each match (content).").optional(),
+      "-n": z.boolean().default(true).describe("Line numbers (content).").optional(),
+      "-i": z.boolean().default(false).describe("Case-insensitive matching.").optional(),
       head_limit: z
         .number()
         .int()
         .min(0)
         .default(opts.defaultGrepLimit)
-        .describe(`First N result entries. Defaults to ${opts.defaultGrepLimit}; 0 returns all entries.`)
+        .describe("Maximum result entries; 0 returns all.")
         .optional(),
       skip: z
         .number()
         .int()
         .min(0)
         .default(0)
-        .describe(
-          "Skip N matching files in paths/count mode or N matching lines in content mode; context lines do not count. Use the next skip value returned by the tool. Defaults to 0.",
-        )
+        .describe("Entries to skip: matching lines in content mode, files otherwise. Context lines do not count.")
         .optional(),
       multiline: z
         .boolean()
         .default(false)
-        .describe(
-          "Search the whole file and let dot match newlines; ^/$ then refer to file boundaries. Defaults to false, searching each line separately.",
-        )
+        .describe("Match across lines: dot matches newlines and ^/$ are file boundaries.")
         .optional(),
     }),
     execute: async (args: Record<string, unknown>) => {
@@ -1207,13 +1167,12 @@ function createGlobTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         preview: fileSearchPreview(args),
       }),
     },
-    description: `Find files in the ${opts.spaceName} file space matching a glob pattern, newest first. Use "**/*" to list every file. Use path to scope the search to one directory.`,
+    description: `Find files in the ${opts.spaceName} by glob pattern, newest first.`,
     inputSchema: z.strictObject({
-      pattern: z.string().describe("Glob pattern (supports *, **, ?, {a,b})."),
-      path: z
+      pattern: z
         .string()
-        .describe('Virtual directory to search in, or "/" for the entire file space. Defaults to "/".')
-        .optional(),
+        .describe('Glob with *, **, ? and {a,b}. "**/*" lists every file; "**/" also matches the top level.'),
+      path: z.string().describe('Directory to search. Defaults to "/".').optional(),
     }),
     execute: async (args: Record<string, unknown>) => {
       const pattern = args.pattern as string;

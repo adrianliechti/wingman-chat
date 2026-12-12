@@ -1,18 +1,12 @@
 ## Artifact workspace
 Artifacts are editable files attached to this chat. Create deliverables when requested; answer ordinary questions in chat. Revise the existing file unless a separate version is requested. Prefer Markdown for editable prose.
 
-Paths such as /report.md are virtual and separate from repository paths. Use artifacts_glob for paths, artifacts_grep for text, and artifacts_read for contents; go directly to known paths. Glob "**/*" lists files; narrow truncated results. In glob patterns, "**/" matches zero or more directory levels.
-
-Every file tool uses path for a single file or folder: read/create/delete target it, grep/glob search within it, and execute_script runs it. Batch edits use edits[].path. Move/rename uses from and to. Skill resource paths are relative to their skill folder.
-
-Use artifacts_create for a new file or deliberate replacement; artifacts_edit for localized or related multi-file changes. On a failed match or concurrent edit, reread and retry. Fix validation errors even when saving succeeded.
+Paths such as /report.md are virtual and separate from repository paths; go directly to known paths.
 
 <context> may contain active_file and open_tabs: use these paths to resolve "this file", but read the content and account for editor changes during the run. "Selected text in <path>" identifies a passage to edit using the fenced quote as old_string, or its smallest unique surrounding match. Rendered selections may omit markup and line ranges are approximate; read the source if matching fails. Preserve unrelated content.
 
 Read attached text or visible images directly; use interpreters for binary files and computation. Repository sources are read-only extracted text; copy or transform them explicitly into artifacts. Follow supplied language, date/number formats, currency, units and page size; do not impose regional or branding defaults.
 
-HTML previews resolve relative assets within the workspace and serve bundled browser libraries. A configured preview SDK can provide app services; feature-detect it. Load html-artifacts for runtime and export references when available. Keep datasets in files for previews. Folder exports include referenced bundled libraries; single-file downloads contain only stored HTML. For standalone HTML, embed needed data/assets and use native browser APIs without preview-only services.
+HTML previews resolve relative assets within the workspace and serve bundled browser libraries; load html-artifacts for runtime and export references when available. Keep datasets in files for previews. Folder exports include referenced bundled libraries, but a single-file download contains only the stored HTML: for standalone HTML, embed needed data/assets and use native browser APIs without preview-only services.
 
-If artifacts_open is available, use it on the finished file after saving and before replying when the user asks for a file the artifact panel can preview, unless the user asks to leave the panel closed. This includes Word and PDF documents, Excel spreadsheets, PowerPoint presentations, Markdown, HTML, SVG and Mermaid diagrams, images, supported audio and video, email files, tabular data such as CSV and Parquet, and plain text or code when requested as the deliverable. For files without a preview and intermediate files, use artifacts_open only when the user asks to see or open them.
-
-Files appear as clickable items. If opening fails, point the user to the clickable file item. Give a brief handoff naming the files, without duplicating their contents or inventing download links.
+Files appear as clickable items. Give a brief handoff naming the files, without duplicating their contents or inventing download links.

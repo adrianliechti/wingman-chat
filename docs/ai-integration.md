@@ -280,12 +280,13 @@ already-loaded markers. Saved `read_skill` results remain readable; their plugin
 argument is used to distinguish legacy identities. New calls use `load_skill`
 with `name`, and `read_skill_resource` with `skill` and `path`.
 
-`execute_script` accepts inline `code` with an explicit `language` (`python`,
-`javascript`, or `bash`), or `path` to an artifact or selected skill resource
-(including qualified plugin resources). File scripts detect the runtime from a
-recognized shebang, then the extension (`.py`, `.js`/`.mjs`/`.cjs`, `.sh`/`.bash`);
-`language` overrides detection. Source syntax is never guessed. Optional `args`
-supplies script arguments without shell parsing.
+`execute_script` always takes a `language` (`python`, `javascript`, or `bash`)
+with either inline `code` or `path` to an artifact or selected skill resource
+(including qualified plugin resources). A file script uses its recognized
+shebang, then its extension (`.py`, `.js`/`.mjs`/`.cjs`, `.sh`/`.bash`);
+`language` decides only when the file has neither, so a guess for a script the
+model has not read cannot run it in the wrong runtime. Source syntax is never
+guessed. Optional `args` supplies script arguments without shell parsing.
 Resource resolution happens after mounting the selected files; an existing
 artifact at the same path retains precedence. Mounted resource files are removed
 from the committed snapshot, so execution does not edit the skill bundle.

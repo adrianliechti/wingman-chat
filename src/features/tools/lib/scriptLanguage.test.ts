@@ -24,8 +24,10 @@ describe("script interpreter selection", () => {
     expect(resolveScriptLanguage(undefined, "/scripts/run.txt", `${shebang}\nbody`)).toBe(language);
   });
 
-  it("allows an explicit runtime override and does not guess inline code", () => {
-    expect(resolveScriptLanguage("python", "/script.sh", "#!/bin/bash\n")).toBe("python");
+  it("lets a script file decide, falls back to the declared runtime and does not guess inline code", () => {
+    expect(resolveScriptLanguage("python", "/script.sh", "#!/bin/bash\n")).toBe("bash");
+    expect(resolveScriptLanguage("bash", "/scripts/generate", "#!/usr/bin/env python3\n")).toBe("python");
+    expect(resolveScriptLanguage("python", "/scripts/generate", "print(1)")).toBe("python");
     expect(resolveScriptLanguage("bash", undefined, "echo hi")).toBe("bash");
     expect(() => resolveScriptLanguage(undefined, undefined, "print(1)")).toThrow("Inline code requires language");
     expect(() => resolveScriptLanguage(undefined, undefined, "#!/bin/bash\necho hi")).toThrow(

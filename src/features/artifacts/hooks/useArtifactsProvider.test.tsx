@@ -114,12 +114,10 @@ function holdFileLookup() {
 describe("artifacts_open", () => {
   it("is available whenever artifacts are enabled and preserves manual controls", async () => {
     openTool();
-    expect(provider?.instructions).toContain(
-      "If artifacts_open is available, use it on the finished file after saving and before replying",
-    );
-    expect(provider?.instructions).toContain(
-      "For files without a preview and intermediate files, use artifacts_open only when the user asks",
-    );
+    // The tool owns its trigger rule, so agents that are not offered the tool never read it.
+    expect(openTool().description).toContain("on the finished file after saving and before replying");
+    expect(openTool().description).toContain("files without a preview only when the user asks");
+    expect(provider?.instructions).not.toContain("artifacts_open");
     expect(provider?.runtimeContext).toContain("panel_open: false");
     expectClosed();
     await act(async () => {

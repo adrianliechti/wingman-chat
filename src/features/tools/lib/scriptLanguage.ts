@@ -54,14 +54,22 @@ export function normalizeScriptLanguage(language: unknown): ScriptLanguage | und
   return LANGUAGE_ALIASES[language.trim().toLowerCase()];
 }
 
+/**
+ * A script file says what it is: its shebang or extension decides, and the
+ * declared language only fills in when neither does. Callers always send a
+ * language, so a guess for a file they have not read must not override the file.
+ */
 export function resolveScriptLanguage(language: unknown, path: string | undefined, code: string): ScriptLanguage {
+  let declared: ScriptLanguage | undefined;
   if (language !== undefined && language !== null && language !== "") {
-    const normalized = normalizeScriptLanguage(language);
-    if (normalized) return normalized;
-    throw new Error("Unsupported script language. Use python, javascript, or bash.");
+    declared = normalizeScriptLanguage(language);
+    if (!declared) throw new Error("Unsupported script language. Use python, javascript, or bash.");
   }
-  if (!path) throw new Error("Inline code requires language: python, javascript, or bash.");
-  const detected = languageFromShebang(code) ?? scriptLanguageFromPath(path);
+  if (!path) {
+    if (declared) return declared;
+    throw new Error("Inline code requires language: python, javascript, or bash.");
+  }
+  const detected = languageFromShebang(code) ?? scriptLanguageFromPath(path) ?? declared;
   if (detected) return detected;
   throw new Error(`Cannot detect the interpreter for ${path}. Set language to python, javascript, or bash.`);
 }

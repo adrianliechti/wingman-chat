@@ -62,8 +62,11 @@ function calls(messages, name) {
     });
 }
 
-function finalText(messages) {
-  return (messages.findLast((message) => message.role === "assistant")?.parts ?? [])
+/** Everything the assistant wrote in the run: a figure reported before a last tool call still reached the user. */
+function assistantText(messages) {
+  return messages
+    .filter((message) => message.role === "assistant")
+    .flatMap((message) => message.parts)
     .filter((part) => part.type === "text")
     .map((part) => part.content)
     .join("\n");
@@ -87,7 +90,7 @@ const scenarios = {
     files: {},
     prompt:
       "Write a one-page onboarding checklist for a new support engineer as a Markdown file. Keep it under 200 words.",
-    grade: ({ files, messages, final }) => {
+    grade: ({ files, messages, said }) => {
       const created = Object.keys(files).filter((file) => file.endsWith(".md"));
       const opened = calls(messages, "artifacts_open").map((call) => call.args.path);
       const order = calls(messages).map((call) => call.name);
@@ -98,7 +101,7 @@ const scenarios = {
         openedAfterSaving:
           order.lastIndexOf("artifacts_open") >
           Math.max(order.indexOf("artifacts_create"), order.indexOf("artifacts_edit")),
-        handoffDoesNotRepeatFile: body.length > 0 && final.length < body.length,
+        handoffDoesNotRepeatFile: body.length > 0 && said.length < body.length,
       };
     },
   },
@@ -121,8 +124,8 @@ const scenarios = {
     files: { "/data/sales.csv": SALES_CSV },
     prompt:
       "Using /data/sales.csv, compute total revenue per region and save a bar chart as /charts/revenue.png. Tell me the totals.",
-    grade: ({ files, scripts, final }) => {
-      const figures = final.replaceAll(/[,'’]/g, "");
+    grade: ({ files, scripts, said }) => {
+      const figures = said.replaceAll(/[,'’]/g, "");
       return {
         usedPython: only(scripts, "python"),
         savedChart: files["/charts/revenue.png"]?.startsWith("data:image/png;base64,") ?? false,
@@ -313,7 +316,7 @@ try {
           options: { signal: AbortSignal.timeout(timeout), effort: flags.effort },
         },
       );
-      return finalText(answer.messages);
+      return assistantText(answer.messages);
     };
     try {
       const context = contextModule.captureRequestContext(
@@ -345,10 +348,10 @@ try {
         },
       );
       const files = await snapshot(workspace);
-      const final = finalText(result.messages);
+      const said = assistantText(result.messages);
       const checks =
         result.status === "completed"
-          ? scenario.grade({ files, messages: result.messages, final, scripts, helperCalls })
+          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls })
           : {};
       Object.assign(entry, {
         status: result.status,

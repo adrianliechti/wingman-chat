@@ -16,6 +16,7 @@
     "test:e2e:browser": "playwright test",
     "test:compare:codex": "node tests/e2e/codex-comparison.mjs",
     "test:compare:grader": "node --test tests/e2e/file-edit-scenario.test.mjs",
+    "test:compare:prompts": "node tests/e2e/artifact-prompt-bench.mjs",
     "test:e2e:all": "npm run test:e2e && npm run test:e2e:browser && npm run test:e2e:challenge",
     "test:pyodide": "node scripts/test-pyodide-bundle.mjs",
     "test:assets": "node --test scripts/test-compress-assets.mjs",

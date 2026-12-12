@@ -45,25 +45,27 @@ export function artifactInstructions(capabilities: ArtifactCapabilities): string
   ].join("\n\n");
 }
 
+/**
+ * What a call needs at the moment it is written: the selector, where files are and
+ * when changes land. Runtimes, libraries and helpers belong to the Code execution
+ * instructions.
+ */
 export const EXECUTE_SCRIPT_DESCRIPTION =
-  "Run Python, JavaScript or Bash over the shared artifact workspace in a sandboxed Web Worker. " +
-  "Use Python for data, computation and documents; JavaScript for browser media/rendering; Bash for virtual " +
-  "shell pipelines and file processing. Use file tools for simple text edits and HTML artifacts for interactive UI. " +
-  "Pass inline code with language, or a path to an artifact/selected-skill script. Paths detect the runtime " +
-  "from shebang or extension; language overrides detection. Prefer path for long or bundled scripts. " +
-  "args contains literal arguments, excluding the script path. " +
-  "Python/Bash work under /home/user/; JavaScript uses vfs with artifact paths such as /data.csv. " +
-  "Use await tools.list() and await tools.call(name, args) to filter, paginate or combine results from " +
-  "enabled chat and MCP tools. In Bash use tools list and tools call NAME 'JSON'. " +
-  "There is no host shell, Node, DOM, package installation or direct remote networking. " +
-  "Workspace changes commit on success. External tool actions take effect when called. Treat mounted skill resources as read-only. " +
-  "See the runtime instructions for bundled libraries, helpers, output and file limits.";
+  "Run Python, JavaScript or Bash over the artifact workspace in a sandboxed Web Worker. Pass code with language, " +
+  "or the path of an artifact or selected-skill script. Python and Bash see the workspace under /home/user/: " +
+  "artifact /data/in.csv is data/in.csv from the working directory, or /home/user/data/in.csv; a bare /data/in.csv " +
+  "is outside the workspace. JavaScript uses artifact paths with vfs. There is no host shell, Node, DOM, package " +
+  "installation or network. Workspace changes commit when the run succeeds; external tool actions take effect " +
+  "when called. Code execution describes the runtimes, libraries, helpers and limits.";
 
+/** Owns when to open the panel, so the rule disappears with the tool for sub-agents and scripts. */
 export const ARTIFACTS_OPEN_DESCRIPTION =
-  "Open a requested file that the artifact panel can preview after saving it, unless the user asks to leave " +
-  "the panel closed. Open files without a preview and intermediate files only when the user asks. " +
-  "Does not create, edit, save or approve content. Requires the originating chat to remain active. " +
-  "Repeated calls keep the panel open. Not available to background sub-agents or scripts.";
+  "Open a saved file in the artifact panel; it never creates or changes content. Call it on the finished file " +
+  "after saving and before replying when the user asked for a file the panel can preview: Word and PDF documents, " +
+  "Excel spreadsheets, PowerPoint presentations, Markdown, HTML, SVG and Mermaid diagrams, images, supported audio " +
+  "and video, email files, tabular data such as CSV and Parquet, and plain text or code requested as the " +
+  "deliverable. Skip it when the user asks to leave the panel closed. Open intermediate files and files without a " +
+  "preview only when the user asks to see them. If opening fails, point the user to the clickable file item.";
 
 export const ARTIFACTS_OPEN_SCHEMA = z.object({
   path: z.string().min(1).describe("Existing artifact file path, such as /meeting-note.md."),

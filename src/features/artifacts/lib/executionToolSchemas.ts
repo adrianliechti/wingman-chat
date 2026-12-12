@@ -12,23 +12,15 @@ export const SCRIPT_EXECUTION_SCHEMA = z.strictObject({
   path: z
     .string()
     .describe(
-      'Path to an artifact script or selected skill resource (for example, "/analysis.py" or "/skills/example/scripts/run.sh"). The interpreter is detected from its shebang or extension (.py, .js/.mjs/.cjs, .sh/.bash). Omit when using inline code. Ignored when code is non-empty.',
+      "Artifact or selected-skill script to run instead of code, such as /analysis.py or /skills/example/scripts/run.sh.",
     )
     .optional(),
   language: z
     .enum(["python", "javascript", "bash"])
-    .describe(
-      "Required for inline code. Optional for file scripts: overrides interpreter detection, or selects the runtime for a file without a recognized extension or shebang.",
-    )
-    .optional(),
+    .describe("Runtime of the code. A script path uses its shebang or extension and falls back to this."),
   args: z
     .array(z.string())
-    .describe(
-      'Script arguments, excluding the script path. Available as sys.argv[1:] in Python, process.argv.slice(2) in JavaScript, or $1, $2, ... / "$@" in Bash. Omit when unused.',
-    )
+    .describe('Arguments after the script path: sys.argv[1:], process.argv.slice(2) or "$@".')
     .optional(),
-  code: z
-    .string()
-    .describe("Inline code to execute in the specified language. Omit when running an existing script via path.")
-    .optional(),
+  code: z.string().describe("Inline source. When present, path is ignored.").optional(),
 });
