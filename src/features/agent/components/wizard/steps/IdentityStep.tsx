@@ -5,10 +5,16 @@ import { StepHeader } from "../StepHeader";
 interface IdentityStepProps {
   instructions: string;
   dispatch: Dispatch<WizardAction>;
+  /** Show the name field here when there is no separate Type step that collects it. */
+  showName?: boolean;
+  name?: string;
+  showValidation?: boolean;
 }
 
-export function IdentityStep({ instructions, dispatch }: IdentityStepProps) {
+export function IdentityStep({ instructions, dispatch, showName, name = "", showValidation }: IdentityStepProps) {
+  const nameInputId = useId();
   const instructionsInputId = useId();
+  const nameError = showName && showValidation && !name.trim() ? "Name is required" : "";
 
   return (
     <div className="space-y-4">
@@ -16,6 +22,30 @@ export function IdentityStep({ instructions, dispatch }: IdentityStepProps) {
         title="Define your agent's identity"
         description="Shape your agent's behavior with instructions — think of them as the agent's soul. This is optional and can be updated anytime."
       />
+
+      {showName && (
+        <div>
+          <label
+            htmlFor={nameInputId}
+            className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5"
+          >
+            Name <span className="text-red-400">*</span>
+          </label>
+          <input
+            id={nameInputId}
+            type="text"
+            value={name}
+            onChange={(e) => dispatch({ type: "SET_NAME", value: e.target.value })}
+            placeholder="My Agent"
+            className={`w-full px-3 py-2.5 text-sm rounded-lg bg-white dark:bg-neutral-800/60 border ${
+              nameError
+                ? "border-red-400/70 dark:border-red-500/70 focus:ring-red-500/40"
+                : "border-neutral-200 dark:border-neutral-700/70 focus:ring-neutral-400/40 dark:focus:ring-neutral-500/40"
+            } focus:outline-none focus:ring-2 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 transition-colors`}
+          />
+          {nameError && <p className="mt-1 text-xs text-red-500">{nameError}</p>}
+        </div>
+      )}
 
       <div>
         <label
