@@ -42,6 +42,7 @@ import PDF_RASTERIZE_SHIM from "./pdfRasterizeShim.py?raw";
 import PYTHON_SCRIPTS from "./pythonScripts.py?raw";
 import RENDER_SHIM from "./renderShim.py?raw";
 import SQL_SHIM from "./sqlShim.py?raw";
+import { clearStrayEntries, rootEntries } from "./strayFiles";
 import SYNTHESIZE_SHIM from "./synthesizeShim.py?raw";
 import TOOLS_SHIM from "./toolsShim.py?raw";
 import TRANSCRIBE_SHIM from "./transcribeShim.py?raw";
@@ -467,6 +468,7 @@ async function executeCode(
     const filename = request.path ? artifactFsPath(request.path) : undefined;
     await ensurePackagesLoaded(pyodide, code, filename);
 
+    const rootBefore = rootEntries(pyodide.FS);
     const executionController = new AbortController();
     activeRpcSignal = executionController.signal;
     let globals: PyodideInterface["globals"] | undefined;
@@ -488,6 +490,8 @@ async function executeCode(
 
       // Flush database files and discard SQL state before capturing the run.
       closeDuckDb?.();
+      // Files written at bare artifact paths (/charts/out.png) belong to the workspace.
+      clearStrayEntries(pyodide.FS, rootBefore, true);
       const resultFiles = collectPyodideFiles(pyodide, files, runStart, limits);
       validateArtifactFiles(resultFiles, limits);
       // Remember the materialized tree so the next call can sync incrementally.
@@ -510,6 +514,8 @@ async function executeCode(
           closeDuckDb?.destroy();
           scope?.destroy();
           lockDownUserNetwork();
+          // A failed run leaves nothing behind for the next one to adopt.
+          clearStrayEntries(pyodide.FS, rootBefore, false);
         }
       }
     }

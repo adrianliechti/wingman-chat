@@ -746,6 +746,48 @@ test("Python changes files and directories between workspace snapshots in a reus
   ]);
 });
 
+test("Python and Bash keep files written at bare artifact paths and discard them after a failure", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const results = await page.evaluate(async () => {
+    const files = { "/docs/a.md": { content: "one\ntwo\n" } };
+    return [
+      await window.interpreterE2E.executePython({
+        code: [
+          "import os",
+          'os.makedirs("/charts", exist_ok=True)',
+          'open("/charts/revenue.csv", "w").write("region,total")',
+          'open("/summary.txt", "w").write("top")',
+          'open("/tmp/work.txt", "w").write("scratch")',
+        ].join("\n"),
+        files,
+      }),
+      await window.interpreterE2E.executePython({
+        code: 'open("/lost.txt", "w").write("x")\nraise SystemExit(2)',
+        files,
+      }),
+      // The failed run's file must not surface in a later successful one.
+      await window.interpreterE2E.executePython({ code: 'import os\nprint(os.path.exists("/lost.txt"))', files }),
+      await window.interpreterE2E.executeBash({
+        code: "wc -l < docs/a.md > /docs/line-count.txt; printf top > /summary.txt; printf scratch > /tmp/work.txt",
+        files,
+      }),
+    ];
+  });
+  const [python, failed, later, bash] = results;
+  expect(python.success, python.error).toBe(true);
+  expect(Object.keys(python.files ?? {}).sort()).toEqual(["/charts/revenue.csv", "/docs/a.md", "/summary.txt"]);
+  expect(python.files?.["/charts/revenue.csv"].content).toBe("region,total");
+  expect(failed.success).toBe(false);
+  expect(later.success, later.error).toBe(true);
+  expect(later.output).toBe("False");
+  expect(Object.keys(later.files ?? {})).toEqual(["/docs/a.md"]);
+  expect(bash.success, bash.error).toBe(true);
+  expect(Object.keys(bash.files ?? {}).sort()).toEqual(["/docs/a.md", "/docs/line-count.txt", "/summary.txt"]);
+  expect(bash.files?.["/docs/line-count.txt"].content.trim()).toBe("2");
+});
+
 test("PDF bridge outputs use the resolved source name and actual page numbers in both runtimes", async ({ page }) => {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();

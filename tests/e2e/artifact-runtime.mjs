@@ -3,8 +3,8 @@
  * runtimes where Node can host them: the virtual shell is the application's
  * own runBash, Python is the bundled Pyodide distribution, and failures carry
  * the application's hints. A script therefore sees the workspace exactly as it
- * does in the browser: mounted under /home/user, nothing at bare artifact
- * paths, changes committed only when the run succeeds.
+ * does in the browser: mounted under /home/user, nothing to read at bare
+ * artifact paths, changes committed only when the run succeeds.
  *
  * JavaScript is a small stand-in (vfs, console and llm) because the worker
  * runtime needs browser globals. Helpers other than llm are not provided.
@@ -43,7 +43,7 @@ if "matplotlib.pyplot" in sys.modules:
  * @returns execute(args, workspace, llm), where llm answers the helper: (prompt, system) => text.
  */
 export async function createArtifactRuntime({ load }) {
-  const [bash, hints, languages, traceback, protocol, content, types] = await Promise.all([
+  const [bash, hints, languages, traceback, protocol, content, types, stray] = await Promise.all([
     load("/src/features/tools/lib/bashRuntime.ts"),
     load("/src/features/tools/lib/executionHints.ts"),
     load("/src/features/tools/lib/scriptLanguage.ts"),
@@ -51,6 +51,7 @@ export async function createArtifactRuntime({ load }) {
     load("/src/features/tools/lib/interpreterProtocol.ts"),
     load("/src/shared/lib/fileContent.ts"),
     load("/src/shared/lib/fileTypes.ts"),
+    load("/src/features/tools/lib/strayFiles.ts"),
   ]);
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -102,6 +103,7 @@ export async function createArtifactRuntime({ load }) {
       pyodide.FS.writeFile(fsPath, content.dataUrlToBytes(file.content)?.bytes ?? encoder.encode(file.content));
     }
 
+    const rootBefore = stray.rootEntries(pyodide.FS);
     const globals = pyodide.toPy({});
     try {
       let code = request.code.replace(/^﻿/, "");
@@ -117,10 +119,12 @@ export async function createArtifactRuntime({ load }) {
       pyodide.runPython(`import sys; sys.argv = ${JSON.stringify(argv)}`, { globals });
       if (request.path) globals.set("__file__", `${HOME}${request.path}`);
       await pyodide.runPythonAsync(code, { globals, filename: "<exec>" });
+      stray.clearStrayEntries(pyodide.FS, rootBefore, true);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { success: false, output: lines.join("\n"), error: traceback.formatPythonTraceback(message) };
     } finally {
+      stray.clearStrayEntries(pyodide.FS, rootBefore, false);
       pyodide.runPython(CLOSE_FIGURES);
       globals.destroy();
     }
