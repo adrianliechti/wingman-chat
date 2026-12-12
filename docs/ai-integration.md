@@ -216,6 +216,7 @@ The application-owned metadata fields are:
 | UI resource `meta`          | `appDisplayMode`          | Initial display preference; the handshake defines supported modes.                    |
 | UI resource `meta`          | `mcpResult`               | Original content, structured content, private metadata and error flag for the widget. |
 | Chat `metadata`             | `@tanstack/ai-compaction` | Middleware checkpoints, scoped by thread and child.                                   |
+| Chat `metadata`             | `@tanstack/ai-compaction:usage` | Provider usage of the last model call, which the next check counts from.        |
 
 TanStack and adapters also retain their own protocol metadata, such as provider
 tool-call identifiers and `metadata.tanstack` wire state. These are library-owned.
@@ -419,7 +420,12 @@ next reconciliation.
 [withCompaction](https://tanstack.com/ai/latest/docs/advanced/compaction) checks
 provider context before each model call, including after tool output. Its
 `clearToolResults()` strategy runs first, followed by `summarizeOldest()` when
-needed. Summaries use native `chat()` and telemetry. The configured model and
+needed. The check counts from the usage the provider reported for the previous
+model call (`countTokens: "usage"`) and estimates only the messages added since,
+so instructions, tool definitions and tokenizer differences are in the count.
+Before a thread's first model call, after an edit to covered history, and for a
+provider that reports no input usage, the estimate applies. Summaries use
+native `chat()` and telemetry. The configured model and
 threshold remain respected; disabling compaction disables these strategies.
 The full saved transcript stays intact. The native token estimator receives the
 same text descriptions of tool media as the provider, so binary bytes do not
@@ -447,9 +453,15 @@ handles provider-only request preparation, progress display, and rich tool
 metadata. A small policy keeps loaded skill instructions when
 compaction removes their original tool result: native skill activation is
 deduplicated within a run. Compaction and this policy also run in native children,
-with each child's cancellation signal. Compaction uses the framework's estimates
-and recent-message retention; it does not guarantee that an oversized latest
-request fits, and no reactive overflow retry is performed.
+with each child's cancellation signal. The strategies choose what to keep by the
+framework's estimates and recent-message retention, which does not guarantee
+that an oversized latest request fits. When the provider rejects a request as
+too long for its context window, the middleware compacts and repeats that model
+call once. The strategies are composed as in `@tanstack/ai-compaction` 1.1.1
+(`escalate` in `chatCompaction.ts`): 1.1.0 skips every strategy while the
+estimate is under the budget, which left both a provider count over the budget
+and the overflow retry without effect. Replace `escalate` with
+`composeStrategies` once 1.1.1 can be installed.
 
 The [agentic cycle](https://tanstack.com/ai/latest/docs/chat/agentic-cycle) is
 TanStack's `chat()` loop with `maxIterations(100)`, tool validation, and execution.
@@ -512,7 +524,7 @@ caps. The catalog cap is disabled; the following other bounds apply independentl
 | Skill metadata              | Name: 64 characters; description: 1,024 characters                  | Wingman's skill parser and shipped-skill validator enforce the file format.                                                                                                                                                                                                                                           |
 | Agent loop                  | 100 model turns per run                                             | `agent.ts` overrides TanStack's default of 5. One turn can contain multiple tool calls.                                                                                                                                                                                                                               |
 | Output tokens               | Chat: 64,000; titles: 8,000; other structured extraction: 16,000    | Wingman defaults for models with a known output capacity. Explicit budgets are clamped to that capacity; `0` omits the request budget.                                                                                                                                                                                |
-| History compaction          | Model-dependent threshold: 100,000–272,000 estimated tokens         | Enabled when `chat.compaction` is configured. Model/deployment overrides apply; `0` disables it. TanStack preserves about half the budget as recent messages and 3 recent tool results with our chosen strategies. This is not a hard context-window guarantee and does not count the system catalog or tool schemas. |
+| History compaction          | Model-dependent threshold: 90,000–272,000 tokens         | Enabled when `chat.compaction` is configured. Model/deployment overrides apply; `0` disables it. TanStack preserves about half the budget as recent messages and 3 recent tool results with our chosen strategies. The count starts from provider-reported usage, which includes instructions and tool schemas; the first model call of a thread is estimated without them. This is not a hard context-window guarantee. |
 | MCP tool discovery          | 100 pages                                                           | TanStack throws if tool-list pagination exceeds the cap or repeats a cursor. This limits pages, not the number of tools.                                                                                                                                                                                              |
 | MCP requests                | Tool calls: 15 minutes; other requests: 60 seconds by default       | Wingman's native MCP bridge explicitly extends tool calls and requests progress. Progress does not reset the deadline. Other requests use the MCP SDK default.                                                                                                                                                        |
 | Text SDK requests           | 5 minutes to response headers per attempt; 2 automatic retries      | The native SDK clears its timeout at response headers. Streaming has no duration or inactivity limit; Stop and caller-provided abort signals cancel it. A tool call does not consume the next model request's header deadline. Embedding requests explicitly disable retries.                                         |
