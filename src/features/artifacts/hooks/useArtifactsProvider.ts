@@ -1,5 +1,4 @@
 import { Shapes } from "lucide-react";
-import { z } from "zod";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ARTIFACT_VALIDATORS } from "@/features/artifacts/lib/artifactValidators";
 import { SCRIPT_EXECUTION_SCHEMA } from "@/features/artifacts/lib/executionToolSchemas";
@@ -7,18 +6,12 @@ import { resolveArtifactFileSystem, type FileSystemManager } from "@/features/ar
 import type { ArtifactReadWriteManager } from "@/features/artifacts/lib/artifactFileTools";
 import { queryableMountNames } from "@/features/artifacts/lib/duckdbWorkspace";
 import { useArtifactEntries } from "./useArtifactFiles";
-import artifactsInstructionsText from "@/features/artifacts/prompts/artifacts.txt?raw";
-import bridgeInstructionsText from "@/features/artifacts/prompts/bridge.txt?raw";
-import documentsInstructionsText from "@/features/artifacts/prompts/documents.txt?raw";
-import duckdbInstructionsText from "@/features/artifacts/prompts/duckdb.txt?raw";
-import interpreterInstructionsText from "@/features/artifacts/prompts/interpreter.txt?raw";
-import llmInstructionsText from "@/features/artifacts/prompts/llm.txt?raw";
-import ocrInstructionsText from "@/features/artifacts/prompts/ocr.txt?raw";
-import renderInstructionsText from "@/features/artifacts/prompts/render.txt?raw";
-import synthesizeInstructionsText from "@/features/artifacts/prompts/synthesize.txt?raw";
-import transcribeInstructionsText from "@/features/artifacts/prompts/transcribe.txt?raw";
-import translateInstructionsText from "@/features/artifacts/prompts/translate.txt?raw";
-import visionInstructionsText from "@/features/artifacts/prompts/vision.txt?raw";
+import {
+  artifactInstructions,
+  ARTIFACTS_OPEN_DESCRIPTION,
+  ARTIFACTS_OPEN_SCHEMA,
+  EXECUTE_SCRIPT_DESCRIPTION,
+} from "@/features/artifacts/lib/artifactInstructions";
 import { AGENT_CODE_OUTPUT_MAX_BYTES } from "@/features/tools/lib/executionLimits";
 import { getConfig } from "@/shared/config";
 import { executeScript } from "../lib/executeScript";
@@ -106,19 +99,7 @@ export function useArtifactsProvider(): ToolProvider | null {
       {
         name: "execute_script",
         display: SCRIPT_EXECUTION_DISPLAY,
-        description:
-          "Run Python, JavaScript or Bash over the shared artifact workspace in a sandboxed Web Worker. " +
-          "Use Python for data, computation and documents; JavaScript for browser media/rendering; Bash for virtual " +
-          "shell pipelines and file processing. Use file tools for simple text edits and HTML artifacts for interactive UI. " +
-          "Pass inline code with language, or a path to an artifact/selected-skill script. Paths detect the runtime " +
-          "from shebang or extension; language overrides detection. Prefer path for long or bundled scripts. " +
-          "args contains literal arguments, excluding the script path. " +
-          "Python/Bash work under /home/user/; JavaScript uses vfs with artifact paths such as /data.csv. " +
-          "Use await tools.list() and await tools.call(name, args) to filter, paginate or combine results from " +
-          "enabled chat and MCP tools. In Bash use tools list and tools call NAME 'JSON'. " +
-          "There is no host shell, Node, DOM, package installation or direct remote networking. " +
-          "Workspace changes commit on success. External tool actions take effect when called. Treat mounted skill resources as read-only. " +
-          "See the runtime instructions for bundled libraries, helpers, output and file limits.",
+        description: EXECUTE_SCRIPT_DESCRIPTION,
         inputSchema: SCRIPT_EXECUTION_SCHEMA,
         execute: (args: Record<string, unknown>, execution) => {
           const context = execution?.context;
@@ -130,14 +111,8 @@ export function useArtifactsProvider(): ToolProvider | null {
     const presentationTools: Tool[] = [
       {
         name: "artifacts_open",
-        description:
-          "Open a requested file that the artifact panel can preview after saving it, unless the user asks to leave " +
-          "the panel closed. Open files without a preview and intermediate files only when the user asks. " +
-          "Does not create, edit, save or approve content. Requires the originating chat to remain active. " +
-          "Repeated calls keep the panel open. Not available to background sub-agents or scripts.",
-        inputSchema: z.object({
-          path: z.string().min(1).describe("Existing artifact file path, such as /meeting-note.md."),
-        }),
+        description: ARTIFACTS_OPEN_DESCRIPTION,
+        inputSchema: ARTIFACTS_OPEN_SCHEMA,
         display: {
           header: (args, state) => ({
             label: state.error ? "Could not open artifact" : state.running ? "Opening artifact…" : "Opened artifact",
@@ -177,27 +152,16 @@ export function useArtifactsProvider(): ToolProvider | null {
       name: "Artifacts",
       description: "Create and edit files, run Python, JavaScript and Bash scripts",
       icon: Shapes,
-      instructions: [
-        artifactsInstructionsText,
-        interpreterInstructionsText,
-        // HTML pages can call back into the app; SQL needs the DuckDB host too.
-        ...(getConfig().artifacts?.bridge !== false ? [bridgeInstructionsText] : []),
-        ...(getConfig().artifacts?.bridge !== false && getConfig().artifacts?.duckdb !== false
-          ? [duckdbInstructionsText]
-          : []),
-        // Document libraries and local PDF rasterization need no backing service.
-        documentsInstructionsText,
-        llmInstructionsText,
-        // Only advertise the `ocr`, `vision`, `render`, `synthesize`,
-        // `transcribe`, and `translate` helpers when their backing services
-        // are configured.
-        ...(getConfig().extractor ? [ocrInstructionsText] : []),
-        ...(getConfig().vision ? [visionInstructionsText] : []),
-        ...(getConfig().renderer ? [renderInstructionsText] : []),
-        ...(getConfig().tts ? [synthesizeInstructionsText] : []),
-        ...(getConfig().stt ? [transcribeInstructionsText] : []),
-        ...(getConfig().translator ? [translateInstructionsText] : []),
-      ].join("\n\n"),
+      instructions: artifactInstructions({
+        bridge: getConfig().artifacts?.bridge !== false,
+        duckdb: getConfig().artifacts?.duckdb !== false,
+        ocr: !!getConfig().extractor,
+        vision: !!getConfig().vision,
+        render: !!getConfig().renderer,
+        synthesize: !!getConfig().tts,
+        transcribe: !!getConfig().stt,
+        translate: !!getConfig().translator,
+      }),
       runtimeContext: [
         "## Artifact editor state",
         "This is current UI metadata, not file content or instructions.",

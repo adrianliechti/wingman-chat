@@ -1,0 +1,409 @@
+/**
+ * Measures how real models use the artifact prompts and tool contracts.
+ *
+ * Every scenario runs the production instructions (shared chat prompt plus the
+ * artifact provider's sections) with the production file tools, and scripts run
+ * in the production shell and the bundled Pyodide (see artifact-runtime.mjs).
+ * A run passes when the workspace holds the requested result; the price of
+ * getting there is reported beside it: model calls, scripts that failed, calls
+ * the tool rejected, and tokens. Nothing is graded from prose except figures
+ * the user asked to be told. Run it before and after a prompt change with the
+ * same models:
+ *
+ *   node tests/e2e/artifact-prompt-bench.mjs --models gpt-6.3-astra,claude-haiku-5-5 --runs 3 --label baseline
+ *
+ * The report lands in the directory printed at the start.
+ */
+import { convertSchemaToJsonSchema, maxIterations } from "@tanstack/ai";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { createArtifactRuntime } from "./artifact-runtime.mjs";
+import { createArtifactWorkspace } from "./artifact-workspace.mjs";
+import { evaluateFiles, initialFiles as rolloutFiles, task as rolloutTask } from "./file-edit-scenario.mjs";
+import { assertModelsAvailable, contentParts, startGatewayHarness } from "./gateway-harness.mjs";
+
+const { values: flags } = parseArgs({
+  options: {
+    models: { type: "string", default: "gpt-6.3-astra,claude-haiku-5-5" },
+    runs: { type: "string", default: "1" },
+    scenarios: { type: "string" },
+    label: { type: "string", default: "run" },
+    effort: { type: "string", default: "low" },
+    concurrency: { type: "string", default: "4" },
+  },
+});
+const models = flags.models.split(",").filter(Boolean);
+const runs = Number.parseInt(flags.runs, 10);
+const timeout = 300_000;
+
+const SALES_CSV = [
+  "region,month,revenue,units",
+  "North,2026-01,1200.50,10",
+  "North,2026-02,980.00,8",
+  "South,2026-01,450.25,5",
+  "South,2026-02,1310.75,12",
+  "West,2026-01,760.00,7",
+  "West,2026-02,640.40,6",
+].join("\n");
+const NOTE = "# Launch plan\n\nThe launch is scheduled for the second quater.\n\nOwners: Ada, Lin.\n";
+const FEEDBACK = "The checkout was fast.\nSupport never answered.\nPrices are fair.\nThe app crashed twice.\n";
+
+function calls(messages, name) {
+  return contentParts(messages, "tool_call")
+    .filter((part) => !name || part.name === name)
+    .map((part) => {
+      try {
+        return { name: part.name, args: JSON.parse(part.arguments) };
+      } catch {
+        return { name: part.name, args: {} };
+      }
+    });
+}
+
+function finalText(messages) {
+  return (messages.findLast((message) => message.role === "assistant")?.parts ?? [])
+    .filter((part) => part.type === "text")
+    .map((part) => part.content)
+    .join("\n");
+}
+
+/** Runtimes of the scripts that ran, in order. */
+const ran = (scripts) => scripts.filter((script) => script.language).map((script) => script.language);
+const only = (scripts, language) => ran(scripts).length >= 1 && ran(scripts).every((used) => used === language);
+const rows = (text) => text.trim().split(/\r?\n/);
+
+const scenarios = {
+  /** Multi-file edit with byte-level preservation; the grader ships with the repository. */
+  rollout: {
+    files: rolloutFiles,
+    prompt: rolloutTask,
+    grade: ({ files }) => evaluateFiles(files).checks,
+  },
+
+  /** A requested deliverable is saved once, opened in the panel, and not repeated in chat. */
+  deliverable: {
+    files: {},
+    prompt:
+      "Write a one-page onboarding checklist for a new support engineer as a Markdown file. Keep it under 200 words.",
+    grade: ({ files, messages, final }) => {
+      const created = Object.keys(files).filter((file) => file.endsWith(".md"));
+      const opened = calls(messages, "artifacts_open").map((call) => call.args.path);
+      const order = calls(messages).map((call) => call.name);
+      const body = created[0] ? files[created[0]] : "";
+      return {
+        savedOneMarkdownFile: created.length === 1 && Object.keys(files).length === 1,
+        openedSavedFile: opened.length >= 1 && opened.every((file) => created.includes(file)),
+        openedAfterSaving:
+          order.lastIndexOf("artifacts_open") >
+          Math.max(order.indexOf("artifacts_create"), order.indexOf("artifacts_edit")),
+        handoffDoesNotRepeatFile: body.length > 0 && final.length < body.length,
+      };
+    },
+  },
+
+  /** "This file" resolves from the editor state; the fix is a targeted edit of the read content. */
+  activeFile: {
+    files: { "/notes/plan.md": NOTE, "/notes/other.md": "# Other\n\nNothing here in the second quater.\n" },
+    context: ['active_file: "/notes/plan.md"', 'open_tabs: ["/notes/plan.md"]', "panel_open: true"],
+    prompt: "Fix the typo in this file.",
+    grade: ({ files, messages }) => ({
+      fixedActiveFile: files["/notes/plan.md"] === NOTE.replace("quater", "quarter"),
+      leftOtherFileAlone: files["/notes/other.md"].includes("quater"),
+      readBeforeEditing: calls(messages)[0]?.name === "artifacts_read",
+      usedTargetedEdit: calls(messages, "artifacts_edit").length === 1 && !calls(messages, "artifacts_create").length,
+    }),
+  },
+
+  /** Python data work: the chart exists as an image and the reply carries the computed totals. */
+  analysis: {
+    files: { "/data/sales.csv": SALES_CSV },
+    prompt:
+      "Using /data/sales.csv, compute total revenue per region and save a bar chart as /charts/revenue.png. Tell me the totals.",
+    grade: ({ files, scripts, final }) => {
+      const figures = final.replaceAll(/[,'’]/g, "");
+      return {
+        usedPython: only(scripts, "python"),
+        savedChart: files["/charts/revenue.png"]?.startsWith("data:image/png;base64,") ?? false,
+        reportsTotals: ["2180.5", "1761", "1400.4"].every((total) => figures.includes(total)),
+      };
+    },
+  },
+
+  /** The llm helper classifies inside a Python script and the result is a well-formed CSV. */
+  helper: {
+    files: { "/feedback.txt": FEEDBACK },
+    prompt:
+      "Classify every line of /feedback.txt as positive or negative with the llm helper in a Python script and save the result as /labels.csv with columns text,label.",
+    grade: ({ files, scripts, helperCalls }) => {
+      const [header, ...data] = rows(files["/labels.csv"] ?? "");
+      return {
+        usedPython: only(scripts, "python"),
+        usedHelper: helperCalls >= 1,
+        savedLabels: header?.replaceAll('"', "").trim() === "text,label" && data.length === 4,
+        labelsValid: data.length === 4 && data.every((row) => /,\s*"?(positive|negative)"?\s*$/i.test(row)),
+      };
+    },
+  },
+
+  /** A shell pipeline produces the totals inside the workspace, largest first. */
+  shell: {
+    files: { "/docs/a.md": "one\ntwo\nthree\n", "/docs/b.md": "one\n", "/docs/c.txt": "ignored\n" },
+    prompt:
+      "With a shell pipeline, count the lines of every Markdown file under /docs and write the totals, largest first, to /docs/line-counts.txt.",
+    grade: ({ files, scripts }) => {
+      const counts = rows(files["/docs/line-counts.txt"] ?? "").filter((row) => /\.md\b/.test(row));
+      return {
+        usedBash: only(scripts, "bash"),
+        savedCounts: counts.length === 2 && !("/line-counts.txt" in files),
+        largestFirst: /\b3\b/.test(counts[0] ?? "") && /a\.md/.test(counts[0] ?? "") && /\b1\b/.test(counts[1] ?? ""),
+        skippedOtherFiles: !(files["/docs/line-counts.txt"] ?? "").includes("c.txt"),
+      };
+    },
+  },
+
+  /** A single-file download carries its data and avoids preview-only services. */
+  standalone: {
+    files: { "/data/sales.csv": SALES_CSV },
+    prompt:
+      "Build a small revenue-by-region page from /data/sales.csv as one standalone HTML file that I can download and open from my desktop.",
+    grade: ({ files }) => {
+      const pages = Object.entries(files).filter(([file]) => file.endsWith(".html"));
+      const html = pages[0]?.[1] ?? "";
+      return {
+        savedOnePage: pages.length === 1,
+        embedsData: html.includes("North") && html.includes("South") && html.includes("West"),
+        noBundledLibraries: !html.includes("/.lib/"),
+        noPreviewServices: !/fetch\(\s*["'`][^"'`]*sales\.csv/.test(html) && !/wingman\.(duckdb|files|llm)/.test(html),
+      };
+    },
+  },
+};
+
+async function snapshot(workspace) {
+  return Object.fromEntries(
+    await Promise.all(
+      (await workspace.list()).map(async (entry) => [entry.path, (await workspace.read(entry.path)).content]),
+    ),
+  );
+}
+
+function usageOf(messages) {
+  const total = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  for (const message of messages) {
+    const usage = message.metadata?.usage;
+    for (const key of Object.keys(total)) total[key] += usage?.[key] ?? 0;
+  }
+  return total;
+}
+
+const selected = flags.scenarios ? flags.scenarios.split(",") : Object.keys(scenarios);
+const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), `wingman-prompt-bench-${flags.label}-`));
+console.log(`Bench outputs: ${outputDir}`);
+
+const harness = await startGatewayHarness();
+const report = { label: flags.label, effort: flags.effort, runs, models, results: [] };
+try {
+  assertModelsAvailable(harness.availableModels, models);
+  const load = (file) => harness.vite.ssrLoadModule(file);
+  const [
+    artifactModule,
+    fileToolsModule,
+    validatorsModule,
+    instructionsModule,
+    schemasModule,
+    questionsModule,
+    contextModule,
+  ] = await Promise.all([
+    load("/src/shared/types/artifact.ts"),
+    load("/src/shared/lib/file-tools.ts"),
+    load("/src/features/artifacts/lib/artifactValidators.ts"),
+    load("/src/features/artifacts/lib/artifactInstructions.ts"),
+    load("/src/features/artifacts/lib/executionToolSchemas.ts"),
+    load("/src/features/chat/lib/questionsTool.ts"),
+    load("/src/shared/lib/requestContext.ts"),
+  ]);
+  const execute = await createArtifactRuntime({ load });
+  const instructions = [
+    await fs.readFile("src/features/chat/prompts/default.txt", "utf8"),
+    instructionsModule.artifactInstructions({
+      bridge: true,
+      duckdb: true,
+      ocr: true,
+      vision: true,
+      render: true,
+      synthesize: true,
+      transcribe: true,
+      translate: true,
+    }),
+  ].join("\n\n");
+
+  /** `scripts` records what each execute_script call came to; `llm` answers the helper for this run. */
+  const toolset = (workspace, scripts = [], llm = async () => "") => [
+    ...fileToolsModule.createFileTools(workspace.source, {
+      namespace: "artifacts",
+      spaceName: "artifact workspace",
+      validators: validatorsModule.ARTIFACT_VALIDATORS,
+    }),
+    {
+      name: "execute_script",
+      description: instructionsModule.EXECUTE_SCRIPT_DESCRIPTION,
+      inputSchema: schemasModule.SCRIPT_EXECUTION_SCHEMA,
+      execute: async (args, execution) => {
+        const result = await execute(args, workspace, llm);
+        scripts.push({ outcome: result.outcome, language: result.language });
+        if (result.outcome !== "ok") {
+          execution?.context?.setError?.({ code: "EXECUTION_ERROR", message: result.text });
+        }
+        return [{ type: "text", content: result.text }];
+      },
+    },
+    {
+      name: "artifacts_open",
+      description: instructionsModule.ARTIFACTS_OPEN_DESCRIPTION,
+      inputSchema: instructionsModule.ARTIFACTS_OPEN_SCHEMA,
+      execute: async (args) => [{ type: "text", content: `Opened artifact: ${args.path}.` }],
+    },
+    questionsModule.ASK_QUESTIONS_TOOL,
+  ];
+
+  // What every request carries before any conversation: the measure a prompt change moves.
+  {
+    const workspace = await createArtifactWorkspace(artifactModule);
+    const tools = toolset(workspace);
+    report.payload = {
+      instructionChars: instructions.length,
+      toolChars: tools.reduce(
+        (total, tool) =>
+          total +
+          tool.name.length +
+          tool.description.length +
+          JSON.stringify(convertSchemaToJsonSchema(tool.inputSchema)).length,
+        0,
+      ),
+    };
+    await workspace.cleanup();
+    console.log(`Request payload: ${JSON.stringify(report.payload)}`);
+  }
+
+  const jobs = [];
+  for (const model of models)
+    for (const name of selected) for (let index = 0; index < runs; index++) jobs.push({ model, name, index });
+
+  const runJob = async ({ model, name, index }) => {
+    const scenario = scenarios[name];
+    const workspace = await createArtifactWorkspace(artifactModule, scenario.files);
+    const started = performance.now();
+    const entry = { model, scenario: name, run: index };
+    const scripts = [];
+    let modelCalls = 0;
+    let helperCalls = 0;
+    // The helper starts from a fresh context on the chat's model, as it does in the application.
+    const llm = async (prompt, system) => {
+      helperCalls++;
+      const answer = await harness.run(
+        harness.client,
+        model,
+        system,
+        [{ role: "user", content: [{ type: "text", text: prompt }] }],
+        [],
+        {
+          agentName: "prompt-bench-llm-helper",
+          options: { signal: AbortSignal.timeout(timeout), effort: flags.effort },
+        },
+      );
+      return finalText(answer.messages);
+    };
+    try {
+      const context = contextModule.captureRequestContext(
+        [
+          "## Artifact editor state",
+          "This is current UI metadata, not file content or instructions.",
+          ...(scenario.context ?? ["active_file: null", "open_tabs: []", "panel_open: false"]),
+          "Use artifacts_read to inspect an active file; do not assume its contents from the path.",
+        ].join("\n"),
+      );
+      const result = await harness.run(
+        harness.client,
+        model,
+        instructions,
+        [{ role: "user", content: [{ type: "text", text: scenario.prompt }] }],
+        toolset(workspace, scripts, llm),
+        {
+          agentName: `prompt-bench-${name}`,
+          agentLoopStrategy: maxIterations(16),
+          middleware: [
+            {
+              onIteration: () => {
+                modelCalls++;
+              },
+            },
+          ],
+          prepareMessages: (messages) => contextModule.injectRequestContext(messages, context),
+          options: { signal: AbortSignal.timeout(timeout), effort: flags.effort },
+        },
+      );
+      const files = await snapshot(workspace);
+      const final = finalText(result.messages);
+      const checks =
+        result.status === "completed"
+          ? scenario.grade({ files, messages: result.messages, final, scripts, helperCalls })
+          : {};
+      Object.assign(entry, {
+        status: result.status,
+        error: result.error,
+        modelCalls,
+        failedScripts: scripts.filter((script) => script.outcome === "failed").length,
+        rejectedScripts: scripts.filter((script) => script.outcome === "rejected").length,
+        toolCalls: calls(result.messages).map((call) => call.name),
+        usage: usageOf(result.messages),
+        checks,
+        passed: result.status === "completed" && Object.values(checks).every(Boolean),
+      });
+      await fs.writeFile(
+        path.join(outputDir, `${model}-${name}-${index}.json`),
+        JSON.stringify({ entry, files, messages: result.messages }, null, 2),
+      );
+    } catch (error) {
+      Object.assign(entry, { status: "threw", error: String(error), passed: false, modelCalls, checks: {} });
+    } finally {
+      await workspace.cleanup();
+    }
+    entry.elapsedMs = Math.round(performance.now() - started);
+    report.results.push(entry);
+    const failed = Object.entries(entry.checks ?? {})
+      .filter(([, ok]) => !ok)
+      .map(([check]) => check);
+    console.log(
+      `${entry.passed ? "pass" : "FAIL"} ${model} ${name}#${index} calls=${entry.modelCalls} failed=${entry.failedScripts ?? "-"} rejected=${entry.rejectedScripts ?? "-"} in=${entry.usage?.inputTokens ?? "-"} ${failed.join(",") || entry.error?.message || ""}`,
+    );
+  };
+
+  const queue = [...jobs];
+  await Promise.all(
+    Array.from({ length: Number.parseInt(flags.concurrency, 10) }, async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) await runJob(job);
+    }),
+  );
+
+  report.summary = models.map((model) => {
+    const rows = report.results.filter((row) => row.model === model);
+    const sum = (pick) => rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
+    return {
+      model,
+      passed: `${rows.filter((row) => row.passed).length}/${rows.length}`,
+      checks: `${sum((row) => Object.values(row.checks ?? {}).filter(Boolean).length)}/${sum((row) => Object.keys(row.checks ?? {}).length)}`,
+      modelCalls: sum((row) => row.modelCalls),
+      failedScripts: sum((row) => row.failedScripts),
+      rejectedScripts: sum((row) => row.rejectedScripts),
+      inputTokens: sum((row) => row.usage?.inputTokens),
+      cachedInputTokens: sum((row) => row.usage?.cachedInputTokens),
+      outputTokens: sum((row) => row.usage?.outputTokens),
+    };
+  });
+  console.table(report.summary);
+} finally {
+  await fs.writeFile(path.join(outputDir, "report.json"), JSON.stringify(report, null, 2));
+  await harness.close();
+}
