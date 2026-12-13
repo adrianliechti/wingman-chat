@@ -11,9 +11,6 @@ export async function runTranscribe(
 ): Promise<string> {
   requestOptions.signal?.throwIfAborted();
   const config = getConfig();
-  if (!config.stt) {
-    throw new Error("transcribe: no transcription service configured");
-  }
   if (bytes.length === 0) {
     throw new Error(`transcribe: file is empty: ${path}`);
   }
@@ -26,7 +23,9 @@ export async function runTranscribe(
     throw new Error(`transcribe: not an audio file: ${name} — use a known audio extension like .mp3 or .wav`);
   }
 
-  const model = await resolveModel(config.stt.model, "transcriber");
+  const model = await resolveModel("transcription").catch((error: Error) => {
+    throw new Error(`transcribe: ${error.message}`);
+  });
 
   requestOptions.signal?.throwIfAborted();
 

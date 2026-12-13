@@ -12,6 +12,7 @@ import { SyncIndicator } from "@/features/settings/components/SyncIndicator";
 import { useToolsContext } from "@/features/tools";
 import { COMPANION_ID } from "@/features/tools/hooks/useCompanion";
 import { getConfig } from "@/shared/config";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { useBreakpoint, useMediaQuery } from "@/shared/hooks/useMediaQuery";
 import { cn } from "@/shared/lib/cn";
 import { REOPEN_BACKUP_SETTINGS_KEY } from "@/shared/lib/backupLifecycle";
@@ -38,6 +39,7 @@ function getPageFromPath(pathname: string): Page {
 
 export function AppLayout() {
   const config = getConfig();
+  const features = useModelFeatures();
   const currentPage = useRouterState({ select: (s) => getPageFromPath(s.location.pathname) });
   const {
     showSidebar,
@@ -132,7 +134,7 @@ export function AppLayout() {
   ].filter((page) => {
     if (page.key === "chat") return true;
     if (page.key === "translate") return !!config.translator;
-    if (page.key === "canvas") return !!config.renderer;
+    if (page.key === "canvas") return features.canvas;
     return true;
   });
   // `config.navigation: false` hides the tab bar entirely — only Chat is shown.

@@ -1,6 +1,5 @@
 {
   "navigation": true,
-  "memory": {},
   "links": [
     {
       "title": "Learning Hub",
@@ -18,13 +17,6 @@
   "plugins": {
     "url": "http://localhost:8080"
   },
-  "vision": {},
-  "stt": {},
-  "tts": {},
-  "voice": {},
-  "artifacts": {},
-  "repository": {},
-  "renderer": {},
   "extractor": {
     "files": [
       ".pdf",

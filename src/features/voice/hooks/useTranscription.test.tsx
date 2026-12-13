@@ -25,7 +25,11 @@ class FakeMediaRecorder {
 const transcribe = vi.hoisted(() =>
   vi.fn(async (_model: string, _blob: Blob, _options: { signal: AbortSignal }) => "Transcript"),
 );
-vi.mock("@/shared/config", () => ({ getConfig: () => ({ stt: { model: "stt" }, client: { transcribe } }) }));
+vi.mock("@/shared/config", () => ({ getConfig: () => ({ client: { transcribe } }) }));
+vi.mock("@/shared/hooks/useModelFeatures", () => ({
+  useModelFeatures: () => ({ transcription: { id: "stt", name: "STT", type: "transcriber" }, canvas: false }),
+}));
+vi.mock("@/shared/lib/modelSelection", () => ({ resolveModel: async () => "stt" }));
 vi.mock("@/shell/hooks/useAudioDevices", () => ({ useAudioDevices: () => ({ inputDeviceId: "chosen" }) }));
 let audio: ReturnType<typeof installAudioFakes>;
 beforeEach(() => {

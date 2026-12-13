@@ -62,6 +62,13 @@ test.beforeEach(async ({ page, browserName }) => {
   }, browserName === "webkit");
 });
 
+/** Speech helpers follow the model catalog: list the models a test configures. */
+async function routeModels(page: Page, ids: string[]): Promise<void> {
+  await page.route("**/api/v1/models", (route) =>
+    route.fulfill({ json: { object: "list", data: ids.map((id) => ({ id })) } }),
+  );
+}
+
 async function openFixture(page: Page): Promise<void> {
   await page.goto("/tests/browser/fixtures/interpreter.html");
   await page.waitForFunction(() => Boolean(window.interpreterE2E));
@@ -616,6 +623,7 @@ for (const runtime of ["executeJavaScript", "executePython"] as const) {
 test("Python transcribes workspace MP3s by artifact path on the first call", async ({ page, browserName }) => {
   const uploads: string[] = [];
   await page.route("**/config.json", (route) => route.fulfill({ json: { stt: { model: "stt-test" } } }));
+  await routeModels(page, ["stt-test"]);
   await page.route("**/api/v1/audio/transcriptions", (route) => {
     uploads.push(route.request().postData() ?? "");
     return route.fulfill({ json: { text: "Test transcript" } });
@@ -664,6 +672,7 @@ test("file-backed helpers resolve workspace paths before reading or calling serv
   const extractions: string[] = [];
   let syntheses = 0;
   await page.route("**/config.json", (route) => route.fulfill({ json: { extractor: {}, tts: { model: "tts-test" } } }));
+  await routeModels(page, ["tts-test"]);
   await page.route("**/api/v1/extract", (route) => {
     extractions.push(route.request().postData() ?? "");
     return route.fulfill({ body: "Test extraction", contentType: "text/plain" });
@@ -942,6 +951,7 @@ print(json.dumps(outputs))`,
 
 test("JavaScript rechecks a bridge destination if the VFS changes during the request", async ({ page }) => {
   await page.route("**/config.json", (route) => route.fulfill({ json: { tts: { model: "tts-test" } } }));
+  await routeModels(page, ["tts-test"]);
   await page.route("**/api/v1/audio/speech", (route) =>
     route.fulfill({ body: Buffer.from([1, 2, 3]), contentType: "audio/wav" }),
   );

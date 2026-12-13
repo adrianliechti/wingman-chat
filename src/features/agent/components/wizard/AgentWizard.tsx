@@ -5,6 +5,7 @@ import { useAgents } from "@/features/agent/hooks/useAgents";
 import { usePlugins } from "@/features/plugins/hooks/usePlugins";
 import { triggerAgentImport } from "@/features/settings/lib/agentImportExport";
 import { getConfig } from "@/shared/config";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { notify } from "@/shared/lib/notify";
 import { IdentityStep } from "./steps/IdentityStep";
 import { KnowledgeStep } from "./steps/KnowledgeStep";
@@ -127,11 +128,10 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
 
 // ── Steps config ──
 
-function getSteps(hasPlugins: boolean): StepDef[] {
-  const config = getConfig();
+function getSteps(hasPlugins: boolean, hasVoice: boolean): StepDef[] {
   const steps: StepDef[] = [];
 
-  if (config.voice) {
+  if (hasVoice) {
     steps.push({ id: "type", label: "Type", icon: LayoutGrid });
   }
 
@@ -141,9 +141,7 @@ function getSteps(hasPlugins: boolean): StepDef[] {
   }
   steps.push({ id: "skills", label: "Skills", icon: Zap });
   steps.push({ id: "tools", label: "Tools", icon: Wrench });
-  if (config.repository) {
-    steps.push({ id: "knowledge", label: "Knowledge", icon: Folder });
-  }
+  steps.push({ id: "knowledge", label: "Knowledge", icon: Folder });
   steps.push({ id: "review", label: "Review", icon: ClipboardCheck });
   return steps;
 }
@@ -163,11 +161,12 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
 
   // Keep the step reachable when a hub is configured so the first plugin can be installed here
   const hasPlugins = plugins.length > 0 || Boolean(getConfig().plugins?.url);
-  const steps = useMemo(() => getSteps(hasPlugins), [hasPlugins]);
+  const hasVoice = !!useModelFeatures().voice;
+  const steps = useMemo(() => getSteps(hasPlugins, hasVoice), [hasPlugins, hasVoice]);
   const isLastStep = state.currentStep === steps.length - 1;
   const currentStepId = steps[state.currentStep]?.id;
 
-  // Type step (or identity step when no voice config) requires a name
+  // Type step (or identity step without a voice model) requires a name
   const canAdvanceFromNameStep = !!state.name.trim();
   const nameStepId = steps.find((s) => s.id === "type") ? "type" : "identity";
 

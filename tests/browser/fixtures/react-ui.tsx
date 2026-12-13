@@ -184,7 +184,14 @@ if (parameters.has("panels")) {
       );
     };
   }
-  config.client.listModels = async () => [model];
+  // The gateway lists the configured renderer, and a configured speech model,
+  // so Canvas, image generation and read-aloud are available.
+  const speech = config.tts.model ? [{ id: config.tts.model, name: "Voice", type: "synthesizer" as const }] : [];
+  config.client.listModels = async () => [
+    model,
+    { id: "fixture", name: "Fixture", type: "renderer" as const },
+    ...speech,
+  ];
   if (parameters.has("canvas")) {
     // A renderer with known capabilities (aspect tiles, quality tiers) and a
     // synthetic gradient in place of the gateway's image.

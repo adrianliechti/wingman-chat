@@ -8,6 +8,8 @@ import {
 } from "@tanstack/react-router";
 import { ChatPage } from "./features/chat/pages/ChatPage";
 import { getConfig } from "./shared/config";
+import { fetchModelCatalog, getModelCatalogSnapshot } from "./shared/lib/modelCatalog";
+import { hasCreativeModels } from "./shared/lib/modelSelection";
 import { AppLayout } from "./shell/AppLayout";
 
 // ChatPage is the default landing route, so it stays in the initial bundle.
@@ -91,8 +93,12 @@ const translateRoute = createRoute({
 const canvasRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "/canvas",
-  beforeLoad: () => {
-    if (!getConfig().renderer) throw redirect({ to: "/chat" });
+  // Canvas needs an image, video or song model; an unreachable catalog falls
+  // back to the last list it returned.
+  beforeLoad: async () => {
+    const config = getConfig();
+    const models = await fetchModelCatalog(config).catch(() => getModelCatalogSnapshot(config) ?? []);
+    if (!hasCreativeModels(models)) throw redirect({ to: "/chat" });
   },
   component: CanvasPage,
 });

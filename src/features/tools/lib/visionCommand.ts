@@ -3,6 +3,7 @@ import { mediaFromDataUrl } from "@/shared/lib/messages";
 import { bytesToDataUrl } from "@/shared/lib/fileContent";
 import { inferContentTypeFromPath } from "@/shared/lib/fileTypes";
 import { getFileName } from "@/shared/lib/utils";
+import { resolveVisionModel } from "@/shared/lib/modelSelection";
 import { completeIsolated, getModel } from "./llmCommand";
 import type { BridgeRequestOptions } from "./workerHost";
 
@@ -17,14 +18,6 @@ export async function runVision(
   requestOptions: BridgeRequestOptions = {},
 ): Promise<string> {
   const config = getConfig();
-  if (!config.vision) {
-    throw new Error("vision: no vision service configured");
-  }
-  // Configured vision model, or whatever model the chat currently uses.
-  const model = config.vision.model || requestOptions.context?.model || getModel();
-  if (!model) {
-    throw new Error("vision: no model");
-  }
   if (bytes.length === 0) {
     throw new Error(`vision: file is empty: ${path}`);
   }
@@ -38,6 +31,10 @@ export async function runVision(
     throw new Error(`vision: unsupported image type ${type} — supported: ${config.vision.files.join(", ")}`);
   }
 
+  // Configured vision model, or the chat's model when it can see images.
+  const model = await resolveVisionModel([requestOptions.context?.model, getModel()]).catch((error: Error) => {
+    throw new Error(`vision: ${error.message}`);
+  });
   const text = await completeIsolated(
     model,
     [

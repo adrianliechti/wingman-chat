@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   artifactTools: [] as Tool[],
   providers: [] as ToolProvider[],
   coreProviders: [] as ToolProvider[],
-  renderer: undefined as { model: string } | undefined,
+  image: undefined as Model | undefined,
   agent: null as { model: string } | null,
 }));
 vi.mock("@/features/agent/hooks/useAgents", () => ({ useAgents: () => ({ currentAgent: state.agent }) }));
@@ -21,8 +21,9 @@ vi.mock("@/features/settings/hooks/useProfile", () => ({
 }));
 vi.mock("@/features/tools/lib/llmCommand", () => ({ setModel: vi.fn() }));
 vi.mock("@/shared/config", () => ({
-  getConfig: () => ({ client: state.client, chat: {}, renderer: state.renderer, models: [] }),
+  getConfig: () => ({ client: state.client, chat: {}, renderer: {}, models: [] }),
 }));
+vi.mock("@/shared/hooks/useModelFeatures", () => ({ useModelFeatures: () => ({ image: state.image, canvas: false }) }));
 vi.mock("@/features/artifacts/hooks/useArtifacts", () => ({ useArtifacts: () => ({ fs: null }) }));
 vi.mock("@/features/tools/hooks/useToolsContext", () => ({
   useToolsContext: () => ({
@@ -61,7 +62,7 @@ describe("chat prompt context", () => {
     state.artifactTools = [];
     state.providers = [];
     state.coreProviders = [];
-    state.renderer = undefined;
+    state.image = undefined;
     state.agent = null;
   });
 
@@ -264,7 +265,7 @@ describe("chat prompt context", () => {
     { enabled: ["repository"], disabled: [] },
     { enabled: [], disabled: ["skills", "artifacts"] },
   ])("keeps default tools available with model provider filters %j", async (tools) => {
-    state.renderer = { model: "image" };
+    state.image = { id: "image", name: "Image", type: "renderer" };
     const available = context({ id: "test", name: "Test", tools }).tools();
     expect(available.map((tool) => tool.name)).toEqual(["create_image", "ask_questions", "agent"]);
     expect(new Set(available.map((tool) => tool.name)).size).toBe(available.length);

@@ -27,6 +27,20 @@ async function open(page: Page) {
       },
     }),
   );
+  // Voice, dictation and read-aloud follow the model catalog.
+  await page.route("**/api/v1/models", (route) =>
+    route.fulfill({
+      json: {
+        object: "list",
+        data: [
+          { id: "realtime-test" },
+          { id: "stt-test" },
+          { id: "file-only-transcriber", type: "transcriber" },
+          { id: "tts-test" },
+        ],
+      },
+    }),
+  );
   await page.routeWebSocket("**/api/v1/realtime?*", (route) => {
     const socket = { route, frames: [] as Record<string, any>[], closed: false };
     sockets.push(socket);

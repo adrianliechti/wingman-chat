@@ -87,24 +87,26 @@ function pruneAtSummary(messages: ModelMessage[]): ModelMessage[] {
 /** Replace inline images before the latest user message with a placeholder.
  *  They're persisted as artifacts (see useFileAttachments) so the model can
  *  re-read them; dropping the base64 from earlier turns keeps requests small.
- *  Model-bound copy only — stored/displayed messages keep their images. */
-function stripHistoryImages(messages: ModelMessage[]): ModelMessage[] {
-  const lastUserIndex = messages.findLastIndex(isUserPrompt);
-  if (lastUserIndex <= 0) return messages; // nothing earlier to strip
+ *  A model that cannot see images gets the placeholder for every image, the
+ *  latest included. Model-bound copy only — stored/displayed messages keep
+ *  their images. */
+function stripHistoryImages(messages: ModelMessage[], acceptsImages: boolean): ModelMessage[] {
+  const keepFrom = acceptsImages ? messages.findLastIndex(isUserPrompt) : messages.length;
+  if (keepFrom <= 0) return messages; // nothing earlier to strip
+  const note = acceptsImages
+    ? "omitted to save context — read it from the artifacts workspace if you need it"
+    : "not shown: this model does not accept images — it is in the artifacts workspace, where the vision helper can describe it";
 
   let changed = false;
   const result = messages.map((message, index) => {
-    if (index >= lastUserIndex || !Array.isArray(message.content)) return message;
+    if (index >= keepFrom || !Array.isArray(message.content)) return message;
     if (!message.content.some((part) => part.type === "image")) return message;
     changed = true;
     return {
       ...message,
       content: message.content.map((part) =>
         part.type === "image"
-          ? {
-              type: "text" as const,
-              content: `[image "${mediaName(part) ?? "image"}" omitted to save context — read it from the artifacts workspace if you need it]`,
-            }
+          ? { type: "text" as const, content: `[image "${mediaName(part) ?? "image"}" ${note}]` }
           : part,
       ),
     };
@@ -139,8 +141,8 @@ export function stripMediaContent(messages: ModelMessage[]): ModelMessage[] {
 }
 
 /** One model-bound view for requests, context estimates, and compaction checks. */
-export function prepareChatMessages(messages: ModelMessage[], context = ""): ModelMessage[] {
-  return injectRequestContext(stripHistoryImages(pruneAtSummary(messages)), context);
+export function prepareChatMessages(messages: ModelMessage[], context = "", acceptsImages = true): ModelMessage[] {
+  return injectRequestContext(stripHistoryImages(pruneAtSummary(messages), acceptsImages), context);
 }
 
 /** What the gateway's classifier and the title prompt receive: plain role/text turns. */

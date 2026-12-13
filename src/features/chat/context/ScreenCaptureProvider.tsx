@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getConfig } from "@/shared/config";
 import type { ScreenCaptureContextType } from "./ScreenCaptureContext";
 import { ScreenCaptureContext } from "./ScreenCaptureContext";
 
@@ -42,12 +41,8 @@ export function ScreenCaptureProvider({ children }: ScreenCaptureProviderProps) 
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Check if screen capture is available (both supported by browser and enabled in config)
-  // This combines browser capability check with config.vision setting
-  const isAvailable = useMemo(() => {
-    const config = getConfig();
-    return !!config.vision && supportsScreenCapture();
-  }, []);
+  // Captures reach a text-only model through the artifacts workspace.
+  const isAvailable = useMemo(() => supportsScreenCapture(), []);
 
   // Helper to clean up resources
   const cleanupResources = useCallback(() => {

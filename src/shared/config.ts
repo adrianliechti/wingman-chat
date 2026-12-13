@@ -71,7 +71,6 @@ interface RendererConfig {
 }
 
 interface ExtractorConfig {
-  model?: string;
   files: string[];
   /** Max file size in bytes sent to the extract endpoint; checked before upload. Optional. */
   maxFileSize?: number;
@@ -87,8 +86,8 @@ interface ArtifactsConfig {
 }
 
 interface RepositoryConfig {
+  /** Embedding model for agent files; without one, the gateway embeds with its default. */
   embedder?: string;
-  extractor?: string;
 }
 
 interface TranslatorProviderConfig {
@@ -239,18 +238,18 @@ interface ConfigSchema {
 
   backgrounds?: BackgroundPackConfig;
 
+  // Model-backed features follow the model catalog; these sections only hold
+  // optional defaults and settings.
   tts?: TTSConfig;
   stt?: STTConfig;
 
   voice?: VoiceConfig;
-  vision?: VisionConfig;
+  vision?: Partial<VisionConfig>;
 
   text?: TextConfig;
 
   renderer?: RendererConfig;
-  extractor?: ExtractorConfig;
-
-  memory?: object;
+  extractor?: Partial<ExtractorConfig>;
 
   artifacts?: ArtifactsConfig;
   repository?: RepositoryConfig;
@@ -291,21 +290,20 @@ interface Config {
 
   drives: DriveConfig[];
 
-  tts: TTSConfig | null;
-  stt: STTConfig | null;
+  tts: TTSConfig;
+  stt: STTConfig;
 
-  voice: VoiceConfig | null;
-  vision: VisionConfig | null;
+  voice: VoiceConfig;
+  vision: VisionConfig;
 
   text: TextConfig | null;
-  extractor: ExtractorConfig | null;
+  extractor: ExtractorConfig;
 
-  renderer: RendererConfig | null;
+  renderer: RendererConfig;
 
-  memory: object | null;
-
-  artifacts: ArtifactsConfig | null;
-  repository: RepositoryConfig | null;
+  artifacts: ArtifactsConfig;
+  repository: RepositoryConfig;
+  /** The Translate page; present only when configured. */
   translator: TranslatorConfig | null;
 
   chat: ChatConfig | null;
@@ -371,32 +369,23 @@ export const loadConfig = async (): Promise<Config | undefined> => {
 
       drives: cfg.drives ?? [],
 
-      tts: cfg.tts ? { model: cfg.tts.model, voices: cfg.tts.voices ?? DEFAULT_TTS_VOICES } : null,
-      stt: cfg.stt ?? null,
+      tts: { model: cfg.tts?.model, voices: cfg.tts?.voices ?? DEFAULT_TTS_VOICES },
+      stt: cfg.stt ?? {},
 
-      voice: cfg.voice ? { model: cfg.voice.model, transcriber: cfg.voice.transcriber } : null,
-      vision: cfg.vision
-        ? {
-            model: cfg.vision.model,
-            files: cfg.vision.files ?? DEFAULT_VISION_FILES,
-            maxFileSize: cfg.vision.maxFileSize,
-          }
-        : null,
+      voice: { model: cfg.voice?.model, transcriber: cfg.voice?.transcriber },
+      vision: {
+        model: cfg.vision?.model,
+        files: cfg.vision?.files ?? DEFAULT_VISION_FILES,
+        maxFileSize: cfg.vision?.maxFileSize,
+      },
 
       text: cfg.text ? { files: cfg.text.files } : null,
 
-      extractor: cfg.extractor
-        ? {
-            model: cfg.extractor.model,
-            files: cfg.extractor.files ?? [],
-            maxFileSize: cfg.extractor.maxFileSize,
-          }
-        : null,
+      extractor: { files: cfg.extractor?.files ?? [], maxFileSize: cfg.extractor?.maxFileSize },
 
-      renderer: cfg.renderer ?? null,
-      memory: cfg.memory ?? null,
-      repository: cfg.repository ?? null,
-      artifacts: cfg.artifacts ?? null,
+      renderer: cfg.renderer ?? {},
+      repository: { embedder: cfg.repository?.embedder },
+      artifacts: cfg.artifacts ?? {},
 
       translator: cfg.translator
         ? {

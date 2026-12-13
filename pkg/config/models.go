@@ -29,8 +29,6 @@ type Config struct {
 	Artifacts  *Artifacts  `json:"artifacts,omitempty" yaml:"artifacts,omitempty"`
 	Repository *Repository `json:"repository,omitempty" yaml:"repository,omitempty"`
 
-	Memory *Memory `json:"memory,omitempty" yaml:"memory,omitempty"`
-
 	Chat *Chat `json:"chat,omitempty" yaml:"chat,omitempty"`
 
 	Backup *Backup `json:"backup,omitempty" yaml:"backup,omitempty"`
@@ -81,6 +79,9 @@ type Model struct {
 	OutputTokenBudget *int        `json:"outputTokenBudget,omitempty" yaml:"outputTokenBudget,omitempty"`
 	CompactThreshold  *int        `json:"compactThreshold,omitempty" yaml:"compactThreshold,omitempty"`
 	Tools             *ModelTools `json:"tools,omitempty" yaml:"tools,omitempty"`
+	// SupportsVision marks whether a chat model accepts images; nil keeps the
+	// browser's default (known text-only families refuse them).
+	SupportsVision *bool `json:"supportsVision,omitempty" yaml:"supportsVision,omitempty"`
 
 	// Image. Formats, resolutions and aspect ratios also apply to video.
 	// Formats of exactly ["mp3"] mark a synthesizer as a music model.
@@ -98,7 +99,8 @@ type TTS struct {
 }
 
 type STT struct {
-	Model string `json:"model,omitempty" yaml:"model,omitempty"`
+	Model  string `json:"model,omitempty" yaml:"model,omitempty"`
+	Format string `json:"format,omitempty" yaml:"format,omitempty"`
 }
 
 type Voice struct {
@@ -107,7 +109,9 @@ type Voice struct {
 }
 
 type Vision struct {
-	Files []string `json:"files,omitempty" yaml:"files,omitempty"`
+	Model       string   `json:"model,omitempty" yaml:"model,omitempty"`
+	Files       []string `json:"files,omitempty" yaml:"files,omitempty"`
+	MaxFileSize int64    `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 }
 
 type Text struct {
@@ -115,8 +119,8 @@ type Text struct {
 }
 
 type Extractor struct {
-	Model string   `json:"model,omitempty" yaml:"model,omitempty"`
-	Files []string `json:"files,omitempty" yaml:"files,omitempty"`
+	Files       []string `json:"files,omitempty" yaml:"files,omitempty"`
+	MaxFileSize int64    `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 }
 
 type Renderer struct {
@@ -126,6 +130,7 @@ type Renderer struct {
 }
 
 type Artifacts struct {
+	MaxFileSize int64 `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 	// Bridge exposes window.wingman to HTML previews. Nil means enabled.
 	Bridge *bool `json:"bridge,omitempty" yaml:"bridge,omitempty"`
 	// DuckDB hosts DuckDB-WASM for SQL over workspace files. Nil means enabled.
@@ -133,11 +138,8 @@ type Artifacts struct {
 }
 
 type Repository struct {
-	Embedder  string `json:"embedder,omitempty" yaml:"embedder,omitempty"`
-	Extractor string `json:"extractor,omitempty" yaml:"extractor,omitempty"`
+	Embedder string `json:"embedder,omitempty" yaml:"embedder,omitempty"`
 }
-
-type Memory struct{}
 
 type Chat struct {
 	Instructions  string `json:"instructions,omitempty" yaml:"instructions,omitempty"`

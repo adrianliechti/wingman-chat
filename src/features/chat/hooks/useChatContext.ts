@@ -99,7 +99,7 @@ export function useChatContext(
     };
 
     const memory = () =>
-      currentAgent?.memory && getConfig().memory && getFilteredProviders().some((p) => p.id === "memory")
+      currentAgent?.memory && getFilteredProviders().some((p) => p.id === "memory")
         ? getMemoryManager(currentAgent.id)
         : undefined;
     const chatMiddleware = (filteredProviders: ToolProvider[]) =>

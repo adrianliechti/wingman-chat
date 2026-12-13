@@ -1619,7 +1619,10 @@ test("composer skill picker loads disabled skills with resources on follow-ups a
     "Response checklist: acknowledge, explain, resolve.",
   );
   await page.evaluate(() =>
-    window.reactUiE2E.callTool("execute_script", { path: "/skills/draft-response/scripts/check.js" }),
+    window.reactUiE2E.callTool("execute_script", {
+      path: "/skills/draft-response/scripts/check.js",
+      language: "javascript",
+    }),
   );
   await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(3);
   expect(await page.evaluate(() => JSON.stringify(window.reactUiE2E.state().input))).toContain(
@@ -1952,7 +1955,7 @@ test("Translate keeps its controls in the pane headers and only refinement under
         models: [],
         navigation: true,
         artifacts: {},
-        tts: { model: "fixture" },
+        tts: { model: "fixture-voice" },
         translator: {
           model: "fixture",
           providers: [

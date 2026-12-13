@@ -17,6 +17,14 @@ vi.mock("@/shared/config", () => ({
   }),
 }));
 vi.mock("./extractAudio", () => ({ extractAudioForTranscription: mocks.extract }));
+// The catalog's selection: the configured model, or none for the role.
+vi.mock("@/shared/lib/modelSelection", () => ({
+  resolveModel: async (role: "speech" | "transcription") => {
+    const model = role === "speech" ? mocks.models.tts : mocks.models.stt;
+    if (!model) throw new Error(`No ${role} model is available.`);
+    return model;
+  },
+}));
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.models = { tts: "tts", stt: "stt" };
@@ -43,12 +51,14 @@ it("preserves audio bytes and strips video through cancellable extraction", asyn
   });
 });
 
-it("uses the backend default when no speech model is configured", async () => {
+it("reports a missing model without calling the backend", async () => {
   mocks.models = { tts: undefined, stt: undefined };
-  await runSynthesize("Hello");
-  await runTranscribe(new Uint8Array([1]), "/memo.wav");
-  expect(mocks.synthesize).toHaveBeenCalledWith("", "Hello", undefined, {});
-  expect(mocks.transcribe).toHaveBeenCalledWith("", expect.any(Blob), {});
+  await expect(runSynthesize("Hello")).rejects.toThrow("synthesize: No speech model is available.");
+  await expect(runTranscribe(new Uint8Array([1]), "/memo.wav")).rejects.toThrow(
+    "transcribe: No transcription model is available.",
+  );
+  expect(mocks.synthesize).not.toHaveBeenCalled();
+  expect(mocks.transcribe).not.toHaveBeenCalled();
 });
 
 it("does not upload a file whose extraction finishes after cancellation", async () => {

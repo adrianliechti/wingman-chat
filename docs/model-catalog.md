@@ -72,8 +72,32 @@ conversation. Initial restoration checks a saved effort against the resolved
 supported levels. Choosing realtime or clearing the selection during initial
 loading also wins over the late response.
 
-Speech calls use their configured model or backend default. They do not choose
-the first model in the catalogue. See [voice lifecycle](voice-lifecycle.md).
+The catalogue also decides which model-backed features exist. `selectModel` in
+`src/shared/lib/modelSelection.ts` is the one rule, used by `useModelFeatures`
+in the UI and by `resolveModel` in helpers:
+
+| Role | Catalogue type | Configured default | Skips |
+| --- | --- | --- | --- |
+| `image` | `renderer` | `renderer.model` | video renderers |
+| `speech` | `synthesizer` | `tts.model` | music models |
+| `transcription` | `transcriber` | `stt.model` | — |
+| `voice` | `realtime` | `voice.model` | live transcribers and translators |
+
+A configured default must be in the catalogue with the role's type; otherwise
+the role is unavailable and its controls, helpers and instructions disappear. It
+is never swapped for another model. A configured video renderer only sets
+Canvas's starting model, so chat images then use the first image renderer.
+Without a default, the first fitting model is used. Canvas needs any renderer or
+music model. Before the first catalogue response nothing is available; when the
+catalogue cannot be reached, helpers use the last list, or try a configured
+model as is. See [voice lifecycle](voice-lifecycle.md).
+
+Chat models accept images unless config sets `supportsVision: false` or the ID
+belongs to a known text-only family (`gpt-oss`, `o1-mini`, `o3-mini`,
+`deepseek-r1`, `deepseek-v3`). For a model that does not, the request replaces
+every image with a note; the original stays in the workspace, where the
+`vision` helper describes it with `vision.model`, the chat's model, or the first
+catalogue chat model that accepts images.
 
 Music models are synthesizers, because the gateway serves them on
 `/v1/audio/speech`. A synthesizer whose `supportedFormats` is exactly `["mp3"]`

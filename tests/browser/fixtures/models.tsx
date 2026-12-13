@@ -23,7 +23,7 @@ function Consumer() {
     state: () => state,
     select: chat.setSelectedModel,
     refresh: () => fetchModelCatalog(config, true).then(() => undefined),
-    resolveRenderer: () => resolveModel(undefined, "renderer"),
+    resolveRenderer: () => resolveModel("image"),
   };
   return <pre data-testid="state">{JSON.stringify(state)}</pre>;
 }

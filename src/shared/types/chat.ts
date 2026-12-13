@@ -62,6 +62,8 @@ export type Model = {
   maxOutputTokens?: number;
   outputTokenBudget?: number;
   compactThreshold?: number;
+  /** Whether the chat model accepts images. Config wins, then known text-only families; others accept them. */
+  supportsVision?: boolean;
 
   /**
    * Renderer (image) model capabilities, mirroring `supportedEfforts` for chat:

@@ -10,7 +10,7 @@ import { useArtifacts } from "./useArtifacts";
 import { useArtifactsProvider } from "./useArtifactsProvider";
 
 const fixture = vi.hoisted(() => ({
-  config: { artifacts: { bridge: false, duckdb: false } as { bridge: boolean; duckdb: boolean } | undefined },
+  config: { artifacts: { bridge: false, duckdb: false } },
   files: new Map<string, string>(),
   getArtifactNativeFile: vi.fn(),
   readArtifact: vi.fn(),
@@ -19,6 +19,7 @@ const fixture = vi.hoisted(() => ({
   archiveArtifactRevision: vi.fn(),
 }));
 vi.mock("@/shared/config", () => ({ getConfig: () => fixture.config }));
+vi.mock("@/shared/hooks/useModelFeatures", () => ({ useModelFeatures: () => ({ canvas: false }) }));
 vi.mock("@/shared/lib/opfs", () => ({
   getArtifactNativeFile: fixture.getArtifactNativeFile,
   readArtifact: fixture.readArtifact,
@@ -33,7 +34,7 @@ vi.mock("../lib/artifactValidators", () => ({ ARTIFACT_VALIDATORS: [] }));
 
 let root: Root;
 let artifacts: ArtifactsContextType;
-let provider: ToolProvider | null;
+let provider: ToolProvider;
 let unregisterPanel: () => void;
 function Harness() {
   artifacts = useArtifacts();
@@ -112,7 +113,7 @@ function holdFileLookup() {
 }
 
 describe("artifacts_open", () => {
-  it("is available whenever artifacts are enabled and preserves manual controls", async () => {
+  it("is always available and preserves manual controls", async () => {
     openTool();
     // The tool owns its trigger rule, so agents that are not offered the tool never read it.
     expect(openTool().description).toContain("Before replying, open the finished file");
@@ -127,11 +128,6 @@ describe("artifacts_open", () => {
     expect(artifacts.activeFile).toBe("/note.md");
     expect(artifacts.showArtifactsDrawer).toBe(true);
     expect(provider?.runtimeContext).toContain("panel_open: true");
-  });
-  it("is not offered when artifacts are disabled", async () => {
-    fixture.config.artifacts = undefined;
-    await render("disabled");
-    expect(provider).toBeNull();
   });
   it("opens a normalized existing path explicitly and repeated calls do not toggle or write", async () => {
     expectClosed();

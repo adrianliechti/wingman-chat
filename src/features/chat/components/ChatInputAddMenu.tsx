@@ -356,7 +356,7 @@ export function ChatInputAddMenu({
   const config = getConfig();
   const { currentAgent, setShowAgentDrawer, setAgentDrawerView } = useAgents();
   // Phones have no edge latches, so the right-side panels open from the sheet.
-  const { isAvailable: artifactsAvailable, setShowArtifactsDrawer, clearActiveFile } = useArtifacts();
+  const { setShowArtifactsDrawer, clearActiveFile } = useArtifacts();
   const { hasAppContent, activeApp, setShowAppDrawer } = useApp();
   const { skills, openSkillCatalog } = useSkills();
   const { plugins } = usePlugins();
@@ -726,21 +726,19 @@ export function ChatInputAddMenu({
             <div className="overflow-y-auto flex-1">
               {/* Action cards */}
               <div className="px-3 pt-2 pb-3 grid grid-cols-3 gap-2">
-                {artifactsAvailable && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMobileSheet(false);
-                      // Land on the file list, not whatever file was open last.
-                      clearActiveFile();
-                      setShowArtifactsDrawer(true);
-                    }}
-                    className="press flex flex-col items-center gap-1.5 px-2 py-3.5 rounded-[18px] bg-black/5 dark:bg-white/8 text-neutral-800 dark:text-neutral-100"
-                  >
-                    <Shapes size={20} />
-                    <span className="text-xs font-medium leading-tight text-center">Artifacts</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileSheet(false);
+                    // Land on the file list, not whatever file was open last.
+                    clearActiveFile();
+                    setShowArtifactsDrawer(true);
+                  }}
+                  className="press flex flex-col items-center gap-1.5 px-2 py-3.5 rounded-[18px] bg-black/5 dark:bg-white/8 text-neutral-800 dark:text-neutral-100"
+                >
+                  <Shapes size={20} />
+                  <span className="text-xs font-medium leading-tight text-center">Artifacts</span>
+                </button>
                 {hasAppContent && (
                   <button
                     type="button"

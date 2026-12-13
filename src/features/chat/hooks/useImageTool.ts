@@ -8,14 +8,12 @@ import { getConfig } from "@/shared/config";
 import type { ImageRenderOptions } from "@/shared/lib/client";
 import { isDataUrl } from "@/shared/lib/fileContent";
 import { isTextContentType } from "@/shared/lib/fileTypes";
-import { isVideoRenderer, withRendererFallback } from "@/shared/lib/models";
-import { pickModel } from "@/shared/lib/modelSelection";
-import { useModelCatalog } from "@/shared/hooks/useModelCatalog";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { readAsDataURL } from "@/shared/lib/utils";
 import { artifactDelta } from "@/shared/types/artifact";
 import type { ContentPart } from "@tanstack/ai";
 import { mediaDataUrl, mediaFromDataUrl } from "@/shared/lib/messages";
-import type { Tool, ToolContext } from "@/shared/types/chat";
+import type { Model, Tool, ToolContext } from "@/shared/types/chat";
 import { toolPreviewText } from "@/shared/lib/toolPreview";
 
 function errorResult(error: string, context?: ToolContext): ContentPart[] {
@@ -54,28 +52,15 @@ type Config = ReturnType<typeof getConfig>;
 
 interface ImageToolOptions {
   client: Config["client"];
-  catalog: ReturnType<typeof useModelCatalog>;
-  models: Config["models"];
-  rendererModel?: string;
-  elicitation?: NonNullable<Config["renderer"]>["elicitation"];
+  /** The image renderer from the catalog, with config overrides and family capabilities applied. */
+  renderer: Model;
+  elicitation?: Config["renderer"]["elicitation"];
   /** May be stale (e.g. a chat created mid-send); the call's `chatId` takes precedence. */
   fs: FileSystemManager | null;
 }
 
-function createImageTool({ client, catalog, models, rendererModel, elicitation, fs }: ImageToolOptions): Tool | null {
-  const imageCatalog = catalog.filter((entry) => !isVideoRenderer(withRendererFallback(entry)));
-  const configured = rendererModel
-    ? withRendererFallback(
-        catalog.find((entry) => entry.id === rendererModel) ??
-          models.find((entry) => entry.id === rendererModel) ?? { id: rendererModel, name: rendererModel },
-      )
-    : null;
-  const model = pickModel(imageCatalog, isVideoRenderer(configured) ? undefined : rendererModel, "renderer");
-  if (!model && (isVideoRenderer(configured) || catalog.some((entry) => entry.type === "renderer"))) return null;
-  // The catalog may not have loaded yet, or may type a configured alias
-  // differently — config overrides still carry the renderer's capabilities.
-  const entry = catalog.find((m) => m.id === model) ?? models.find((m) => m.id === model);
-  const caps = withRendererFallback(entry ?? { id: model, name: model });
+function createImageTool({ client, renderer: caps, elicitation, fs }: ImageToolOptions): Tool {
+  const model = caps.id;
   const defaultQuality = caps.supportedQualities?.[0];
 
   // Advertise only the controls this renderer honors — the same capability
@@ -314,22 +299,17 @@ function createImageTool({ client, catalog, models, rendererModel, elicitation, 
  * The `create_image` tool — generate/edit an image via the configured renderer,
  * saving the result to the artifacts workspace and returning it inline.
  *
- * Available by default in chat when an image renderer is configured.
+ * Available in chat when the model catalog has an image renderer.
  */
 export function useImageTool(): Tool | null {
   const config = getConfig();
   const { fs } = useArtifacts();
 
-  const isAvailable = !!config.renderer;
-
+  const { image: renderer } = useModelFeatures();
   const client = config.client;
-  const catalog = useModelCatalog();
-
-  const elicitation = config.renderer?.elicitation;
-  const rendererModel = config.renderer?.model;
-  const models = config.models;
+  const elicitation = config.renderer.elicitation;
   return useMemo<Tool | null>(
-    () => (isAvailable ? createImageTool({ client, catalog, models, rendererModel, elicitation, fs }) : null),
-    [isAvailable, client, catalog, models, rendererModel, elicitation, fs],
+    () => (renderer ? createImageTool({ client, renderer, elicitation, fs }) : null),
+    [client, renderer, elicitation, fs],
   );
 }

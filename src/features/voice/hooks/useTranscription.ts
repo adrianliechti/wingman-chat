@@ -6,6 +6,7 @@ import { notify } from "@/shared/lib/notify";
 import { getConfig } from "@/shared/config";
 import { useAudioDevices } from "@/shell/hooks/useAudioDevices";
 import { resolveModel } from "@/shared/lib/modelSelection";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 
 export interface UseTranscriptionReturn {
   canTranscribe: boolean;
@@ -27,7 +28,7 @@ async function transcribe(session: Dictation): Promise<string> {
   session.scope.signal.throwIfAborted();
   if (!blob.size) throw new Error("No audio recorded");
   const config = getConfig();
-  const model = await session.scope.wait(resolveModel(config.stt?.model, "transcriber"));
+  const model = await session.scope.wait(resolveModel("transcription"));
   const text = await session.scope.wait(config.client.transcribe(model, blob, { signal: session.scope.signal }));
   session.scope.signal.throwIfAborted();
   return text;
@@ -37,8 +38,8 @@ export function useTranscription(ownerKey?: string, enabled = true): UseTranscri
   const [isTranscribing, setIsTranscribing] = useState(false);
   const current = useRef<Dictation | null>(null);
   const { inputDeviceId } = useAudioDevices();
-  const config = getConfig();
-  const canTranscribe = !!(enabled && config.stt && AudioRecorder.isSupported());
+  const { transcription } = useModelFeatures();
+  const canTranscribe = !!(enabled && transcription && AudioRecorder.isSupported());
 
   const cancel = useCallback(() => {
     const session = current.current;
