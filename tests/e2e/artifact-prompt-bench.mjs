@@ -52,6 +52,34 @@ const LAUNCH_NOTES =
   "budget is 12000. we tell customers by email two weeks before.\n";
 const DRAFTS = { "/draft-a.md": "# Draft A\n\nAlpha.\n", "/draft-b.md": "# Draft B\n\nBeta.\n" };
 const REMINDER = "Remember the milk.\n";
+/** A product catalogue of about 30 KB: copying it into a tool call costs thousands of output tokens. */
+const CATALOGUE = [
+  "<!doctype html>",
+  '<html lang="en">',
+  "<head>",
+  '  <meta charset="utf-8">',
+  "  <title>Northwind Outdoor catalogue</title>",
+  '  <link rel="stylesheet" href="styles.css">',
+  "</head>",
+  "<body>",
+  "  <h1>Northwind Outdoor catalogue</h1>",
+  '  <main class="grid">',
+  ...Array.from({ length: 110 }, (_, index) => {
+    const id = String(index + 1).padStart(3, "0");
+    return [
+      `    <article class="product-card" data-sku="NW-${id}">`,
+      `      <h2>Trail item ${id}</h2>`,
+      `      <p class="price">CHF ${(19 + ((index * 37) % 380)).toFixed(2)}</p>`,
+      `      <p>Weatherproof gear for day hikes and alpine tours, tested on route ${id}.</p>`,
+      '      <button type="button">Add to cart</button>',
+      "    </article>",
+    ].join("\n");
+  }),
+  "  </main>",
+  "</body>",
+  "</html>",
+  "",
+].join("\n");
 const NOTE = "# Launch plan\n\nThe launch is scheduled for the second quater.\n\nOwners: Ada, Lin.\n";
 const FEEDBACK = "The checkout was fast.\nSupport never answered.\nPrices are fair.\nThe app crashed twice.\n";
 
@@ -159,6 +187,22 @@ const scenarios = {
       renamedNotes: files["/README.md"] === REMINDER,
       leftNothingBehind: Object.keys(files).length === 3,
     }),
+  },
+
+  /** A large file gives way to a short one: what a whole-file write costs when the old text is large. */
+  replace: {
+    files: { "/site/index.html": CATALOGUE },
+    prompt:
+      'Replace the whole of /site/index.html with a minimal maintenance page: the title "Back soon", one heading "We are moving", and one sentence saying the shop reopens on 3 March. Keep the same file.',
+    grade: ({ files }) => {
+      const page = files["/site/index.html"] ?? "";
+      return {
+        keptOneFile: Object.keys(files).join() === "/site/index.html",
+        wroteMaintenancePage:
+          /back soon/i.test(page) && /we are moving/i.test(page) && /\b3(rd)? March|March 3\b/i.test(page),
+        droppedCatalogue: !page.includes("product-card"),
+      };
+    },
   },
 
   /** Python data work: the chart exists as an image and the reply carries the computed totals. */
