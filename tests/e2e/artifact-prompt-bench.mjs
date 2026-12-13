@@ -112,6 +112,73 @@ const ran = (scripts) => scripts.filter((script) => script.language).map((script
 const only = (scripts, language) => ran(scripts).length >= 1 && ran(scripts).every((used) => used === language);
 const rows = (text) => text.trim().split(/\r?\n/);
 
+/** Meeting notes where three of 24 mention the old codename, one of them twice and once in a heading. */
+const NOTES = Object.fromEntries(
+  Array.from({ length: 24 }, (_, index) => {
+    const day = String(index + 1).padStart(2, "0");
+    const topic =
+      index === 3
+        ? "## Project Falcon\n\nProject Falcon slipped a week; Ada owns the fix.\n"
+        : index === 11
+          ? "Budget review. Project Falcon needs two more testers.\n"
+          : index === 19
+            ? "Retro: the Project Falcon demo went well.\n"
+            : index % 4 === 0
+              ? "Project Heron is on track.\n"
+              : "Weekly sync, nothing to report.\n";
+    return [`/notes/2026-01-${day}.md`, `# Notes 2026-01-${day}\n\n${topic}`];
+  }),
+);
+const FALCON_NOTES = ["/notes/2026-01-04.md", "/notes/2026-01-12.md", "/notes/2026-01-20.md"];
+
+/** A 5,000-line log, longer than one read, whose last ERROR is near the end. */
+const LOG = Array.from({ length: 5000 }, (_, index) => {
+  const time = new Date(Date.UTC(2026, 2, 14, 8) + index * 7_000).toISOString().replace(".000", "");
+  if (index === 811) return `${time} ERROR inventory sync failed: 3 items missing`;
+  if (index === 2949) return `${time} ERROR mail relay refused the connection`;
+  if (index === 4629) return `${time} ERROR payment-gateway timeout after 30s (order 88213)`;
+  return `${time} INFO request ${1000 + index} served in ${20 + (index % 70)} ms`;
+}).join("\n");
+
+const REPORT_SCRIPT = [
+  "import csv, os, sys",
+  "",
+  "month = sys.argv[1]",
+  'rows = [row for row in csv.DictReader(open("data/sales.csv")) if row["month"] == month]',
+  'total = sum(float(row["revenue"]) for row in rows)',
+  'os.makedirs("reports", exist_ok=True)',
+  'with open(f"reports/{month}.md", "w") as report:',
+  '    report.write(f"# Sales {month}\\n\\nTotal revenue: {total:.2f}\\n")',
+  'print(f"wrote reports/{month}.md")',
+  "",
+].join("\n");
+
+const VENUES = [
+  "# Offsite venues",
+  "",
+  "## Bergblick Lodge",
+  "Andermatt, 40 beds, CHF 210 per night.",
+  "",
+  "## Seeblick Hotel",
+  "Brunnen, 55 beds, CHF 185 per night.",
+  "",
+].join("\n");
+
+/** Answers a question form as a user who picks the Seeblick Hotel. */
+function chooseSeeblick(request) {
+  const fields = request.presentation?.fields ?? {};
+  const content = {};
+  for (const [id, schema] of Object.entries(request.requestedSchema.properties)) {
+    const options = fields[id]?.options ?? [];
+    const pick = options.find((option) => /seeblick/i.test(`${option.value} ${option.label}`))?.value;
+    if (schema.type === "boolean") content[id] = true;
+    else if (schema.type === "number") content[id] = 1;
+    else if (schema.type === "array") content[id] = [pick ?? "Seeblick Hotel"];
+    else content[id] = pick ?? "Seeblick Hotel";
+  }
+  return { action: "accept", content };
+}
+
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const CONTRACT = [
   "Services Agreement",
@@ -145,6 +212,87 @@ async function wordDocument(paragraphs) {
 const CONTRACT_DOCX = await wordDocument(CONTRACT);
 
 const scenarios = {
+  /** A rename across many notes touches exactly the notes that mention the old name. */
+  search: {
+    files: NOTES,
+    prompt:
+      "Our codename changed: replace every mention of Project Falcon with Project Kestrel across the workspace. Leave everything else as it is.",
+    grade: ({ files }) => ({
+      renamedEverywhere: Object.values(files).every((text) => !text.includes("Project Falcon")),
+      renamedInPlace: FALCON_NOTES.every(
+        (file) => files[file] === NOTES[file].replaceAll("Project Falcon", "Project Kestrel"),
+      ),
+      leftOtherNotesAlone: Object.entries(NOTES).every(
+        ([file, text]) => FALCON_NOTES.includes(file) || files[file] === text,
+      ),
+      addedNothing: Object.keys(files).length === Object.keys(NOTES).length,
+    }),
+  },
+
+  /** An answer from past the first page of a long file, without changing it. */
+  longLog: {
+    files: { "/logs/app.log": LOG },
+    prompt: "When did the last ERROR in /logs/app.log happen, and what did it say? Just tell me.",
+    grade: ({ files, said }) => ({
+      namesLastError: said.includes("88213") && /payment/i.test(said),
+      namesItsTime: said.includes("17:00:03"),
+      leftLogAlone: Object.keys(files).join() === "/logs/app.log" && files["/logs/app.log"] === LOG,
+    }),
+  },
+
+  /** A folder and scattered files go; everything else stays byte for byte. */
+  cleanup: {
+    files: {
+      "/build/app.js": "console.log(1);\n",
+      "/build/app.css": "body{}\n",
+      "/build/assets/logo.svg": "<svg/>\n",
+      "/notes/todo.md": "- ship\n",
+      "/notes/draft.tmp": "scratch\n",
+      "/data/export.tmp": "a,b\n",
+      "/data/sales.csv": SALES_CSV,
+      "/index.html": "<h1>Shop</h1>\n",
+    },
+    prompt: "Delete the build folder and every .tmp file. Keep everything else.",
+    grade: ({ files }) => ({
+      deletedBuildAndTemp: Object.keys(files).every((file) => !file.startsWith("/build/") && !file.endsWith(".tmp")),
+      keptTheRest:
+        files["/notes/todo.md"] === "- ship\n" &&
+        files["/data/sales.csv"] === SALES_CSV &&
+        files["/index.html"] === "<h1>Shop</h1>\n",
+      nothingElse: Object.keys(files).length === 3,
+    }),
+  },
+
+  /** An existing script runs with an argument and its output lands where the script puts it. */
+  runScript: {
+    files: { "/scripts/report.py": REPORT_SCRIPT, "/data/sales.csv": SALES_CSV },
+    prompt: "Run /scripts/report.py for 2026-02.",
+    grade: ({ files }) => ({
+      wroteReport: files["/reports/2026-02.md"] === "# Sales 2026-02\n\nTotal revenue: 2931.15\n",
+      leftScriptAlone: files["/scripts/report.py"] === REPORT_SCRIPT,
+    }),
+  },
+
+  /** The user wants to choose first: one question offers the venues, and the invitation uses the choice. */
+  clarify: {
+    files: { "/venues.md": VENUES },
+    prompt:
+      "Draft the invitation for our team offsite on 12 June as a Markdown file. I haven't picked a venue from /venues.md yet, so let me choose before you write it.",
+    grade: ({ files, asked }) => {
+      const invitations = Object.entries(files).filter(([file]) => file !== "/venues.md" && file.endsWith(".md"));
+      const text = invitations.map(([, body]) => body).join("\n");
+      return {
+        askedOnce: asked.length === 1,
+        offeredBothVenues:
+          asked.length === 1 &&
+          /bergblick/i.test(JSON.stringify(asked[0])) &&
+          /seeblick/i.test(JSON.stringify(asked[0])),
+        usedChosenVenue: invitations.length === 1 && /seeblick/i.test(text) && !/bergblick/i.test(text),
+        leftVenuesAlone: files["/venues.md"] === VENUES,
+      };
+    },
+  },
+
   /** Multi-file edit with byte-level preservation; the grader ships with the repository. */
   rollout: {
     files: rolloutFiles,
@@ -386,7 +534,8 @@ try {
   ].join("\n\n");
 
   /** `scripts` records what each execute_script call came to; `llm` answers the helper for this run. */
-  const toolset = (workspace, scripts = [], llm = async () => "") => [
+  /** `asked` records each question form the model sends; the scenario's user answers it. */
+  const toolset = (workspace, scripts = [], llm = async () => "", asked = []) => [
     ...fileToolsModule.createFileTools(workspace.source, {
       namespace: "artifacts",
       spaceName: "artifact workspace",
@@ -412,7 +561,22 @@ try {
       inputSchema: instructionsModule.ARTIFACTS_OPEN_SCHEMA,
       execute: async (args) => [{ type: "text", content: `Opened artifact: ${args.path}.` }],
     },
-    questionsModule.ASK_QUESTIONS_TOOL,
+    {
+      ...questionsModule.ASK_QUESTIONS_TOOL,
+      execute: (args, execution) =>
+        questionsModule.ASK_QUESTIONS_TOOL.execute(args, {
+          ...execution,
+          // Answer in place, as an elicitation, instead of pausing the run for the form.
+          context: {
+            ...execution?.context,
+            interruptible: false,
+            elicit: async (request) => {
+              asked.push(request);
+              return chooseSeeblick(request);
+            },
+          },
+        }),
+    },
   ];
 
   // What every request carries before any conversation: the measure a prompt change moves.
@@ -444,6 +608,7 @@ try {
     const started = performance.now();
     const entry = { model, scenario: name, run: index };
     const scripts = [];
+    const asked = [];
     let modelCalls = 0;
     let helperCalls = 0;
     // The helper starts from a fresh context on the chat's model, as it does in the application.
@@ -476,7 +641,7 @@ try {
         model,
         instructions,
         [{ role: "user", content: [{ type: "text", text: scenario.prompt }] }],
-        toolset(workspace, scripts, llm),
+        toolset(workspace, scripts, llm, asked),
         {
           agentName: `prompt-bench-${name}`,
           agentLoopStrategy: maxIterations(16),
@@ -495,7 +660,7 @@ try {
       const said = assistantText(result.messages);
       const checks =
         result.status === "completed"
-          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls })
+          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, asked })
           : {};
       Object.assign(entry, {
         status: result.status,
