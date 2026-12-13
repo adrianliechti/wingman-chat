@@ -1,5 +1,5 @@
 ## Binary documents
-Office/PDF/email artifacts retain original bytes. Read the applicable format skill before building, when available. Use Python:
+Office/PDF/email artifacts retain original bytes; artifacts_read shows their text. Read the applicable format skill before building, when available. Use Python:
 - DOCX: docx, docx2txt; PPTX: pptx; XLSX: openpyxl, xlsxwriter, pandas.
 - PDF: reportlab to create; pypdf to merge/split; pdfminer for prose/layout; pdfplumber for tables. For borderless tables, try text-based row/column strategies or extracted text.
 - MSG: extract_msg; EML: email.parser. Embedded charts: matplotlib/seaborn PNG or SVG.

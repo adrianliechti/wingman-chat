@@ -19,6 +19,8 @@ Artifact paths, including the persistent `/.memory/` mount, and repository paths
 
 Published schemas and prompts use the canonical names only. Direct execution and saved-call display still recognize legacy `file_path` and `list_skills.resource` inputs. If both selectors are present, `path` wins; an invalid canonical selector does not silently switch to its alias. Native tool validation uses the published schema. External MCP schemas remain defined by their servers.
 
+`artifacts_read` returns PDF, Word, Excel and PowerPoint artifacts, and types the configured extractor reads, as Markdown from the converters attachments use. The header names the format and marks the text as a read-only view, so changes go through a script; the edit tool still refuses binary files. Paging converts each revision once. Images are never converted: they go to vision or OCR. Repository and project reads are already text.
+
 ## Collapsed hints
 
 Hints identify what the tool is acting on. Full inputs and results remain available in the expanded row. Hints collapse whitespace, omit data URLs, and are limited to 160 characters. Batch hints include the item count and the first two entries.

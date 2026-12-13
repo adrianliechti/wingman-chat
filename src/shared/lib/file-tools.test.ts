@@ -1,5 +1,5 @@
 import { convertSchemaToJsonSchema } from "@tanstack/ai";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { File } from "../types/file";
 import { countSchemaUnions } from "./test-support/toolSchemas";
 import { createFileTools, createReadonlyFileTools, type FileToolsOptions, type WritableFileSource } from "./file-tools";
@@ -682,6 +682,62 @@ describe("artifact file tools", () => {
       .execute({ path: "/image.png" });
     expect(JSON.stringify(result)).toContain("binary");
     expect(JSON.stringify(result)).not.toContain("UTF-8 BOM");
+  });
+
+  describe("documents", () => {
+    const docx = "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,UEsDBA==";
+    const read = async (readDocument: FileToolsOptions["readDocument"], path: string, args = {}) => {
+      const { source } = memorySource({
+        "/contract.docx": docx,
+        "/logo.png": "data:image/png;base64,aGVsbG8=",
+        "/archive.zip": "data:application/zip;base64,UEsDBA==",
+      });
+      const result = await artifactTools(source, { readDocument, maxReadLines: 2 })
+        .find((tool) => tool.name === "artifacts_read")!
+        .execute({ path, ...args });
+      const first = result[0];
+      if (first.type !== "text") throw new Error("Expected a text result");
+      return first.content;
+    };
+
+    it("pages converted Markdown like text and marks it as a read-only view", async () => {
+      const readDocument = vi.fn(async () => "# Agreement\n\nNotice: 90 days.\nParties: Northwind, Halden.");
+      expect(await read(readDocument, "/contract.docx")).toBe(
+        "# /contract.docx (DOCX as Markdown, lines 1-2 of 4) [converted text, read-only: change the document with a script] [use offset=3 to continue]\n" +
+          "1: # Agreement\n2: ",
+      );
+      expect(await read(readDocument, "/contract.docx", { offset: 3 })).toContain("(DOCX as Markdown, lines 3-4 of 4)");
+      expect(readDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "/contract.docx", content: docx }),
+        undefined,
+      );
+      expect(await read(readDocument, "/contract.docx", { offset: 9 })).toContain(
+        "offset 9 is beyond end of file (4 lines)",
+      );
+    });
+
+    it("reports a document without text, a failed conversion and files it does not convert", async () => {
+      expect(await read(async () => " \n", "/contract.docx")).toContain("(DOCX, no text)\n[No text could be extracted");
+      const failed = await read(async () => {
+        throw new Error("Invalid DOCX: missing word/document.xml");
+      }, "/contract.docx");
+      expect(failed).toContain("(binary, ");
+      expect(failed).toContain("Converting it to text failed: Invalid DOCX: missing word/document.xml.");
+      expect(await read(async () => undefined, "/archive.zip")).toContain("# /archive.zip (binary, application/zip)");
+
+      // Images go to vision, never through the converter.
+      const readDocument = vi.fn(async () => "text");
+      expect(await read(readDocument, "/logo.png")).toContain("built-in vision");
+      expect(readDocument).not.toHaveBeenCalled();
+    });
+
+    it("mentions documents only where a converter reads them", () => {
+      const { source } = memorySource();
+      const description = (options = {}) =>
+        artifactTools(source, options).find((tool) => tool.name === "artifacts_read")!.description;
+      expect(description({ readDocument: async () => undefined })).toContain("PDF and Office documents");
+      expect(description()).not.toContain("PDF");
+    });
   });
 
   it("preserves curly quote style when fuzzy quote folding is required", async () => {
