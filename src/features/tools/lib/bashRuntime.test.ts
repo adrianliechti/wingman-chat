@@ -69,6 +69,38 @@ describe("Bash artifact runtime", () => {
     expect(result.files?.["/bom.txt"]).toEqual({ ...text, content: "\uFEFFhello\r\nmore" });
   });
 
+  it("keeps files written at bare artifact paths and leaves scratch and runtime folders out", async () => {
+    const result = await runBash({
+      code: [
+        "wc -l < docs/a.md > /docs/line-count.txt",
+        "printf top > /summary.txt",
+        "printf new > /reports/2026/q1.txt",
+        "printf replaced > /docs/a.md",
+        "printf scratch > /tmp/work.txt",
+        "printf other > /home/other.txt",
+        "printf shadow > /usr/note.txt",
+      ].join("\n"),
+      files: { "/docs/a.md": { content: "one\ntwo\n" } },
+    });
+    expect(result.success, result.error).toBe(true);
+    expect(result.files?.["/docs/line-count.txt"].content.trim()).toBe("2");
+    expect(result.files?.["/summary.txt"].content).toBe("top");
+    expect(result.files?.["/reports/2026/q1.txt"].content).toBe("new");
+    expect(result.files?.["/docs/a.md"].content).toBe("replaced");
+    expect(Object.keys(result.files ?? {}).sort()).toEqual([
+      "/docs/a.md",
+      "/docs/line-count.txt",
+      "/reports/2026/q1.txt",
+      "/summary.txt",
+    ]);
+  });
+
+  it("discards files written at bare artifact paths when the script fails", async () => {
+    const result = await runBash({ code: "printf lost > /summary.txt; exit 3", files: {} });
+    expect(result.success).toBe(false);
+    expect(result.files).toBeUndefined();
+  });
+
   it("returns diagnostics and no committable snapshot after a nonzero exit", async () => {
     const result = await runBash({
       code: "echo changed > discard.txt; echo progress; echo diagnostic >&2; exit 7",

@@ -15,6 +15,7 @@ import {
   type CodeExecutionRequest,
   type CodeExecutionResult,
 } from "./interpreterProtocol";
+import { isStrayRoot, rootName } from "./strayFiles";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -62,6 +63,8 @@ export async function runBash(
         maxOutputSize: Math.max(limits.maxOutputBytes, DEFAULT_CODE_EXECUTION_LIMITS.maxOutputBytes),
       },
     });
+    // The shell's own tree (/bin, /usr, /dev, /proc) and the mount exist before the script runs.
+    const runtimeRoots = new Set(fs.getAllPaths().map(rootName));
     const path = request.path === undefined ? undefined : normalizeArtifactPath(request.path);
     if (request.path !== undefined && (!path || !originals[path])) {
       throw new Error(`Script file not found: ${request.path}`);
@@ -84,6 +87,13 @@ export async function runBash(
       return { success: false, output: output.value(), error: error.value() };
     }
     output.append(result.stderr);
+
+    // The shell creates missing parent folders, so `> /docs/out.txt` succeeds beside
+    // the mount instead of failing. The script meant the artifact: move it in.
+    for (const fsPath of fs.getAllPaths()) {
+      if (!isStrayRoot(rootName(fsPath), runtimeRoots) || !(await fs.stat(fsPath)).isFile) continue;
+      await fs.writeFile(`${SANDBOX_HOME}${fsPath}`, await fs.readFileBuffer(fsPath));
+    }
 
     const snapshot: ArtifactFiles = {};
     let count = 0;
