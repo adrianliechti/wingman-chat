@@ -65,9 +65,16 @@ export interface FileToolsOptions {
   maxPathResults?: number;
   /** Optional syntax/structure validators run before text writes and extension-changing moves. */
   validators?: readonly ArtifactValidator[];
+  /**
+   * Text of a stored binary document, such as Markdown converted from a PDF or
+   * Word file, which read then pages like a text file. Returns undefined for
+   * files it does not convert; read reports those as binary.
+   */
+  readDocument?: (file: File, signal?: AbortSignal) => Promise<string | undefined>;
 }
 
-type ResolvedFileToolsOptions = Required<Omit<FileToolsOptions, "spaceName">> & { spaceName: string };
+type ResolvedFileToolsOptions = Required<Omit<FileToolsOptions, "spaceName" | "readDocument">> &
+  Pick<FileToolsOptions, "readDocument"> & { spaceName: string };
 
 const DEFAULTS: Omit<ResolvedFileToolsOptions, "namespace" | "spaceName"> = {
   maxReadLines: 2_000,
@@ -151,7 +158,66 @@ function resolvedMutations(
 // Tool factories
 // ---------------------------------------------------------------------------
 
+/** Upper-case extension used to name a converted document's format, such as DOCX. */
+function documentFormat(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toUpperCase() : "Document";
+}
+
+/** Numbered lines from `startLine`, within the line and character caps, with notices for the header. */
+function readPage(
+  content: string,
+  startLine: number,
+  limit: number | undefined,
+  opts: ResolvedFileToolsOptions,
+): { range: string; notice: string; body: string } | { error: string } {
+  const allLines = splitLines(content);
+  const totalLines = allLines.length;
+  if (startLine > totalLines) {
+    return { error: `offset ${startLine} is beyond end of file (${totalLines} lines)` };
+  }
+  const requestedLimit = Math.min(limit ?? opts.maxReadLines, opts.maxReadLines);
+  const endLine = Math.min(startLine + requestedLimit - 1, totalLines);
+
+  const requestedLines = getLineRange(allLines, startLine, endLine);
+  const returnedLines: string[] = [];
+  let outputChars = 0;
+  let charTruncated = false;
+  let longLineTruncated = false;
+  for (const line of requestedLines) {
+    const separatorChars = returnedLines.length > 0 ? 1 : 0;
+    if (outputChars + separatorChars + line.length <= opts.maxReadChars) {
+      returnedLines.push(line);
+      outputChars += separatorChars + line.length;
+      continue;
+    }
+
+    charTruncated = true;
+    if (returnedLines.length === 0) {
+      returnedLines.push(line.slice(0, opts.maxReadChars));
+      longLineTruncated = true;
+    }
+    break;
+  }
+
+  const actualEndLine = startLine + returnedLines.length - 1;
+  const hasMore = actualEndLine < totalLines;
+  const notices: string[] = [];
+  if (charTruncated) notices.push(`truncated at ${opts.maxReadChars} chars`);
+  if (longLineTruncated) notices.push(`line ${startLine} itself exceeds the character cap`);
+  if (hasMore) notices.push(`use offset=${actualEndLine + 1} to continue`);
+  return {
+    range: `lines ${startLine}-${actualEndLine} of ${totalLines}`,
+    notice: notices.length > 0 ? ` [${notices.join(". ")}]` : "",
+    body: formatLineOutput(returnedLines, startLine),
+  };
+}
+
 function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptions): Tool {
+  const documents = opts.readDocument
+    ? " PDF and Office documents arrive as read-only Markdown converted from the file, paged the same way."
+    : "";
   return {
     name: toolName(opts, "read"),
     display: {
@@ -161,15 +227,26 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         preview: toolPreviewPath(toolArgumentPath(args)),
       }),
     },
-    description: `Read a file from the ${opts.spaceName} as numbered lines. The header reports its UTF-8 BOM and line endings; the text omits the BOM and normalizes newlines. Capped at ${opts.maxReadLines} lines or ${opts.maxReadChars} characters: continue from the offset the header returns.`,
+    description: `Read a file from the ${opts.spaceName} as numbered lines. The header reports its UTF-8 BOM and line endings; the text omits the BOM and normalizes newlines. Capped at ${opts.maxReadLines} lines or ${opts.maxReadChars} characters: continue from the offset the header returns.${documents}`,
     inputSchema: z.strictObject({
       path: z.string().describe("Absolute virtual path, such as /report.md."),
       offset: z.number().int().min(1).describe("First line, 1-based.").optional(),
       limit: z.number().int().min(1).describe("Line count. Omit to read to the end or the cap.").optional(),
     }),
-    execute: async (args: Record<string, unknown>) => {
+    execute: async (args: Record<string, unknown>, execution) => {
       const path = toolArgumentPath(args);
       if (!path) return error("path is required");
+
+      const rawOffset = args.offset;
+      if (rawOffset !== undefined && (typeof rawOffset !== "number" || !Number.isInteger(rawOffset) || rawOffset < 1)) {
+        return error("offset must be a positive 1-based integer");
+      }
+      const startLine = (rawOffset as number | undefined) ?? 1;
+      const rawLimit = args.limit;
+      if (rawLimit !== undefined && (typeof rawLimit !== "number" || !Number.isInteger(rawLimit) || rawLimit < 1)) {
+        return error("limit must be a positive integer");
+      }
+      const limit = rawLimit as number | undefined;
 
       const file = await source.read(path);
       if (!file) return error(`File not found: ${path}`);
@@ -178,69 +255,42 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
       const content = file.content.startsWith("\uFEFF") ? file.content.slice(1) : file.content;
 
       if (isDataUrl(content)) {
-        const ct = file.contentType ?? "application/octet-stream";
+        const ct = file.contentType ?? /^data:([^;,]+)/.exec(content)?.[1] ?? "application/octet-stream";
+        let failure = "";
+        if (opts.readDocument && !ct.startsWith("image/")) {
+          try {
+            const converted = await opts.readDocument(file, execution?.context?.signal);
+            if (converted !== undefined) {
+              const format = documentFormat(displayPath);
+              if (!converted.trim()) {
+                return text(
+                  `# ${displayPath} (${format}, no text)\n[No text could be extracted: the pages may be scanned images. Use OCR or render the pages to inspect them.]`,
+                );
+              }
+              const page = readPage(converted, startLine, limit, opts);
+              if ("error" in page) return error(page.error);
+              return text(
+                `# ${displayPath} (${format} as Markdown, ${page.range}) [converted text, read-only: change the document with a script]${page.notice}\n${page.body}`,
+              );
+            }
+          } catch (conversionError) {
+            execution?.context?.signal?.throwIfAborted();
+            failure = ` Converting it to text failed: ${errorMessage(conversionError)}.`;
+          }
+        }
         const guidance = ct.startsWith("image/")
           ? "If this image is already visible in the conversation, inspect it directly with built-in vision. Otherwise use a vision/OCR helper only when needed."
           : "Use the appropriate interpreter library only when programmatic processing is needed; the file is available in the sandbox.";
-        return text(`# ${displayPath} (binary, ${ct})\n[Binary file — not shown as text. ${guidance}]`);
+        return text(`# ${displayPath} (binary, ${ct})\n[Binary file — not shown as text.${failure} ${guidance}]`);
       }
 
       const format = textFormat(file.content);
       const formatNotice = `[UTF-8 BOM: ${format.utf8_bom ? "yes" : "no"}; line endings: ${format.line_endings}]`;
       if (!content) return text(`# ${displayPath} (0 lines) ${formatNotice}\n[empty file]`);
 
-      const allLines = splitLines(content);
-      const totalLines = allLines.length;
-
-      const rawOffset = args.offset;
-      if (rawOffset !== undefined && (typeof rawOffset !== "number" || !Number.isInteger(rawOffset) || rawOffset < 1)) {
-        return error("offset must be a positive 1-based integer");
-      }
-      const startLine = (rawOffset as number | undefined) ?? 1;
-
-      if (startLine > totalLines) {
-        return error(`offset ${startLine} is beyond end of file (${totalLines} lines)`);
-      }
-
-      const rawLimit = args.limit;
-      if (rawLimit !== undefined && (typeof rawLimit !== "number" || !Number.isInteger(rawLimit) || rawLimit < 1)) {
-        return error("limit must be a positive integer");
-      }
-      const requestedLimit = Math.min((rawLimit as number | undefined) ?? opts.maxReadLines, opts.maxReadLines);
-      const endLine = Math.min(startLine + requestedLimit - 1, totalLines);
-
-      const requestedLines = getLineRange(allLines, startLine, endLine);
-      const returnedLines: string[] = [];
-      let outputChars = 0;
-      let charTruncated = false;
-      let longLineTruncated = false;
-      for (const line of requestedLines) {
-        const separatorChars = returnedLines.length > 0 ? 1 : 0;
-        if (outputChars + separatorChars + line.length <= opts.maxReadChars) {
-          returnedLines.push(line);
-          outputChars += separatorChars + line.length;
-          continue;
-        }
-
-        charTruncated = true;
-        if (returnedLines.length === 0) {
-          returnedLines.push(line.slice(0, opts.maxReadChars));
-          longLineTruncated = true;
-        }
-        break;
-      }
-
-      const actualEndLine = startLine + returnedLines.length - 1;
-      const hasMore = actualEndLine < totalLines;
-      const nextStart = actualEndLine + 1;
-      const notices: string[] = [];
-      if (charTruncated) notices.push(`truncated at ${opts.maxReadChars} chars`);
-      if (longLineTruncated) notices.push(`line ${startLine} itself exceeds the character cap`);
-      if (hasMore) notices.push(`use offset=${nextStart} to continue`);
-      const notice = notices.length > 0 ? ` [${notices.join(". ")}]` : "";
-      const header = `# ${displayPath} (lines ${startLine}-${actualEndLine} of ${totalLines}) ${formatNotice}${notice}`;
-
-      return text(`${header}\n${formatLineOutput(returnedLines, startLine)}`);
+      const page = readPage(content, startLine, limit, opts);
+      if ("error" in page) return error(page.error);
+      return text(`# ${displayPath} (${page.range}) ${formatNotice}${page.notice}\n${page.body}`);
     },
   };
 }

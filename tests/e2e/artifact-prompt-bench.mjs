@@ -15,6 +15,7 @@
  * The report lands in the directory printed at the start.
  */
 import { convertSchemaToJsonSchema, maxIterations } from "@tanstack/ai";
+import { Window } from "happy-dom";
 import JSZip from "jszip";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -263,6 +264,8 @@ try {
     schemasModule,
     questionsModule,
     contextModule,
+    documentsModule,
+    docxModule,
   ] = await Promise.all([
     load("/src/shared/types/artifact.ts"),
     load("/src/shared/lib/file-tools.ts"),
@@ -271,7 +274,16 @@ try {
     load("/src/features/artifacts/lib/executionToolSchemas.ts"),
     load("/src/features/chat/lib/questionsTool.ts"),
     load("/src/shared/lib/requestContext.ts"),
+    load("/src/features/artifacts/lib/artifactDocuments.ts"),
+    load("/src/shared/lib/docx.ts"),
   ]);
+  // The attachment converters parse XML with the browser's DOMParser.
+  globalThis.DOMParser ??= new Window().DOMParser;
+  const readDocument = documentsModule.createDocumentReader({
+    // In the app the configured converters decide; outside a browser the Word converter stands in for them all.
+    accepts: (name) => name.toLowerCase().endsWith(".docx"),
+    convert: (file) => docxModule.docxToMarkdown(file),
+  });
   const execute = await createArtifactRuntime({ load });
   const instructions = [
     await fs.readFile("src/features/chat/prompts/default.txt", "utf8"),
@@ -293,6 +305,7 @@ try {
       namespace: "artifacts",
       spaceName: "artifact workspace",
       validators: validatorsModule.ARTIFACT_VALIDATORS,
+      readDocument,
     }),
     {
       name: "execute_script",
