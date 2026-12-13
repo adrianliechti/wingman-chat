@@ -10,6 +10,14 @@ export function testClient(
     onStream: (text: string) => void,
     onThinking: (text: string) => void,
   ) => Promise<UIMessage>,
+  /** Usage the provider reports for a call; the default is a small fixed figure. */
+  usage: (options: TextOptions<Record<string, unknown>>) => {
+    promptTokens: number;
+    completionTokens: number;
+  } = () => ({
+    promptTokens: 10,
+    completionTokens: 5,
+  }),
 ): Client {
   return {
     chatOptions: () => ({ modelOptions: {} }),
@@ -62,6 +70,7 @@ export function testClient(
             });
         }
         const response = await result;
+        const reported = usage(options);
         const finalText = response.parts.flatMap((part) => (part.type === "text" ? [part.content] : [])).join("");
         if (streamedText) {
           this.textParts.set(id, textParts(response));
@@ -100,7 +109,7 @@ export function testClient(
           runId,
           threadId,
           finishReason: response.parts.some((part) => part.type === "tool-call") ? "tool_calls" : "stop",
-          usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+          usage: { ...reported, totalTokens: reported.promptTokens + reported.completionTokens },
         };
       },
     }),

@@ -1,17 +1,46 @@
 import instructions from "../prompts/summarize-history.txt?raw";
-import { chat, MetadataCapability, provideMetadata, type MetadataStore, type ChatMiddleware } from "@tanstack/ai";
+import {
+  chat,
+  MetadataCapability,
+  provideMetadata,
+  type ChatMiddleware,
+  type MetadataStore,
+  type ModelMessage,
+} from "@tanstack/ai";
 import {
   clearToolResults,
-  composeStrategies,
   estimateMessageTokens,
   summarizeOldest,
   withCompaction,
+  type CompactionStrategy,
 } from "@tanstack/ai-compaction";
 import { followAbortSignal } from "@/shared/lib/abortSignals";
 import type { Client } from "@/shared/lib/client";
 import { aiTelemetry } from "@/shared/lib/otel";
 import { describeToolMessages } from "@/shared/lib/messages";
 import { preservedSkillMessages, stripMediaContent } from "./chatHistory";
+
+/**
+ * composeStrategies as of @tanstack/ai-compaction 1.1.1, which needs an
+ * unpublished @tanstack/ai: the strategies run in order until one changes the
+ * list and the estimate fits. 1.1.0 runs none while the estimate already fits,
+ * so neither a provider count over the budget nor the retry after a context
+ * overflow compacted anything. Replace with composeStrategies once 1.1.1
+ * installs.
+ */
+function escalate(...strategies: CompactionStrategy[]): CompactionStrategy {
+  return async (messages, context) => {
+    let current = messages;
+    let result: ModelMessage[] | null = null;
+    for (const strategy of strategies) {
+      const next = await strategy(current, context);
+      if (!next) continue;
+      current = result = next;
+      if (next.reduce((total, message) => total + context.estimate(message), 0) <= context.maxTokens) break;
+    }
+    return result;
+  };
+}
 
 /** Native provider-context compaction; saved messages and tool results stay complete. */
 export function chatCompaction(
@@ -21,7 +50,7 @@ export function chatCompaction(
   signal?: AbortSignal,
   metadata?: MetadataStore,
 ): ChatMiddleware {
-  const strategy = composeStrategies(
+  const strategy = escalate(
     clearToolResults(),
     summarizeOldest({
       summarize: async (messages, input) => {
@@ -53,8 +82,13 @@ export function chatCompaction(
       },
     }),
   );
-  const compaction = withCompaction({
+  const counted = withCompaction({
     maxTokens,
+    // The budget is in provider tokens. The estimate leaves out instructions and
+    // tool definitions and drifts on code, JSON and non-English text, so each
+    // check starts from the usage of the last model call and estimates only
+    // what came after it.
+    countTokens: "usage",
     strategyKey: `wingman-summary-v3:${model}:${instructions}`,
     // The provider reads descriptions of tool media; their bytes are not prompt tokens.
     estimateTokens: (message) => estimateMessageTokens(describeToolMessages([message])[0]),
@@ -65,6 +99,12 @@ export function chatCompaction(
       return compacted ? describeToolMessages(compacted) : null;
     },
   });
+  const compaction: ChatMiddleware = {
+    ...counted,
+    // A route that reports no input usage would anchor the count at zero and
+    // switch compaction off; without an anchor the estimate applies.
+    onUsage: (ctx, usage) => (usage.promptTokens > 0 ? counted.onUsage?.(ctx, usage) : undefined),
+  };
   return metadata
     ? {
         ...compaction,
