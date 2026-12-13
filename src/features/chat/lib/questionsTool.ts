@@ -28,7 +28,9 @@ export const questionsInputSchema = z
           description: z.string().describe("Helper text about the decision.").optional(),
           type: z
             .enum(["text", "number", "boolean", "select", "multi_select"])
-            .describe("select picks one option, multi_select several; the others are free entry."),
+            .describe(
+              "select picks one of the options, multi_select several; text, number and boolean take free entry.",
+            ),
           options: z
             .array(
               z.strictObject({
@@ -159,7 +161,7 @@ const escapeMarkdown = (value: string) => value.replace(/[\r\n]+/g, " ").replace
 /** Core chat tool. The form shares controls with Inline UI; interrupts own its lifecycle. */
 export const ASK_QUESTIONS_TOOL: Tool = {
   name: "ask_questions",
-  description: `Ask the user for missing information that materially changes the result, preferably in one question. Up to ${FORM_MAX_QUESTIONS} questions share a form; up to ${CAROUSEL_MAX_QUESTIONS}, when truly needed, come one at a time. Offer choices with short tradeoffs and recommend at most one. Make routine decisions yourself and proceed when the request is clear. Returns the answers, or that the user skipped or cancelled.`,
+  description: `Ask the user for missing information that materially changes the result, preferably in one question. Up to ${FORM_MAX_QUESTIONS} questions share a form; up to ${CAROUSEL_MAX_QUESTIONS}, when truly needed, come one at a time. Give select and multi_select questions 2–4 options with short tradeoffs, and recommend at most one. Make routine decisions yourself and proceed when the request is clear. Returns the answers, or that the user skipped or cancelled.`,
   inputSchema: questionsInputSchema,
   display: {
     header: (args, state) => {

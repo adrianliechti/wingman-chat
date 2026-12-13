@@ -602,6 +602,8 @@ interface StagedFile {
   body: string;
   usedFuzzy: boolean;
   spans: number;
+  /** An entry replaced all the content the file had. */
+  rewritten?: boolean;
   /** The entry that last moved the file, for errors about where it ended up. */
   movedBy?: number;
 }
@@ -703,9 +705,9 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
     },
     description: [
       `Create, edit and move files in the ${opts.spaceName}. Entries apply in order as one atomic batch: if one fails, no file changes. Batch every change you already know.`,
-      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set. An empty old_string creates a file or fills an empty one. To rewrite a whole file you have read, leave old_string empty and set replace_all; never copy the old content into old_string.`,
+      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set. An empty old_string creates a file. To rewrite a whole file you have read, leave old_string empty and set replace_all; never copy the old content into old_string.`,
       "move_to moves or renames the file once the entry's replacement applied. With both strings empty the entry only moves, which also works for binary files and folders.",
-      "Minor whitespace, quote and dash differences are tolerated. An existing UTF-8 BOM and uniform line endings are preserved. Structured formats are validated after saving: a successful save can still need corrections.",
+      "Minor whitespace, quote and dash differences are tolerated; a UTF-8 BOM and line endings are kept. Structured formats are validated after saving: a successful save can still need corrections.",
     ].join("\n"),
     inputSchema: z.strictObject({
       edits: z
@@ -820,6 +822,7 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
           file.body = file.bom ? result.next.replace(/^\uFEFF/, "") : result.next;
           file.usedFuzzy ||= result.usedFuzzy;
           file.spans += result.spans;
+          file.rewritten ||= edit.find === "" && edit.replaceAll && file.origin !== undefined;
 
           const failure = edit.moveTo && (await move(file, edit.moveTo, edit.index));
           if (failure) return error(failure);
@@ -904,10 +907,12 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
       const validation = batchValidationDetails(validations);
       const created = staged.filter(({ file }) => !file.origin).map(({ file }) => file.path);
       const matchCount = staged.reduce((total, { file }) => total + file.spans, 0);
+      const rewritten = staged.filter(({ file }) => file.rewritten).length;
       const parts = [
         `Applied ${count(parsed.edits.length, "edit")}${matchCount ? ` (${count(matchCount, "replacement")})` : ""} across ${count(staged.length, "file")} atomically`,
         ...(created.length ? [`created ${count(created.length, "file")}`] : []),
         ...(relocated.length ? [`moved ${count(relocated.length, "file")}`] : []),
+        ...(rewritten ? [`replaced the whole content of ${count(rewritten, "file")}`] : []),
         ...(staged.some(({ file }) => file.usedFuzzy) ? ["used normalized matching"] : []),
         ...(validation?.errors?.length ? ["saved with validation errors that need a follow-up edit"] : []),
       ];

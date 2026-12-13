@@ -164,17 +164,24 @@ const VENUES = [
   "",
 ].join("\n");
 
-/** Answers a question form as a user who picks the Seeblick Hotel. */
+/**
+ * Answers a question form as a user who picks the Seeblick Hotel; other choices
+ * get the recommended or first option, as a user without a preference would.
+ */
 function chooseSeeblick(request) {
   const fields = request.presentation?.fields ?? {};
   const content = {};
   for (const [id, schema] of Object.entries(request.requestedSchema.properties)) {
     const options = fields[id]?.options ?? [];
-    const pick = options.find((option) => /seeblick/i.test(`${option.value} ${option.label}`))?.value;
+    const venue = /venue|hotel|lodge|location|where/i.test(`${id} ${schema.title ?? ""}`);
+    const pick =
+      options.find((option) => /seeblick/i.test(`${option.value} ${option.label}`)) ??
+      options.find((option) => option.recommended) ??
+      options[0];
+    const answer = pick?.value ?? (venue ? "Seeblick Hotel" : "No preference");
     if (schema.type === "boolean") content[id] = true;
-    else if (schema.type === "number") content[id] = 1;
-    else if (schema.type === "array") content[id] = [pick ?? "Seeblick Hotel"];
-    else content[id] = pick ?? "Seeblick Hotel";
+    else if (schema.type === "number") content[id] = 30;
+    else content[id] = schema.type === "array" ? [answer] : answer;
   }
   return { action: "accept", content };
 }

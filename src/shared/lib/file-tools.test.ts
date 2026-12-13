@@ -474,6 +474,9 @@ describe("artifact file tools", () => {
       replace_all: true,
     });
     expect(replaced).toMatchObject({ success: true, paths: ["/notes.txt"] });
+    expect(replaced.message).toBe(
+      "Applied 1 edit (1 replacement) across 1 file atomically; replaced the whole content of 1 file.",
+    );
     expect(replaced).not.toHaveProperty("created");
     expect(files.get("/notes.txt")?.content).toBe("\uFEFFrewritten\r\nagain\r\n");
     // Content copied from a read that showed the BOM does not double it.
@@ -481,7 +484,9 @@ describe("artifact file tools", () => {
     expect(files.get("/notes.txt")?.content).toBe("\uFEFFthird\r\n");
 
     // A file holding only whitespace is as good as new.
-    expect(await run({ path: "/blank.txt", old_string: "", new_string: "filled\n" })).toMatchObject({ success: true });
+    const filled = await run({ path: "/blank.txt", old_string: "", new_string: "filled\n" });
+    expect(filled).toMatchObject({ success: true });
+    expect(filled.message).not.toContain("whole content");
     expect(files.get("/blank.txt")?.content).toBe("filled\n");
   });
 
