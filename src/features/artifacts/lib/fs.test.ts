@@ -28,6 +28,8 @@ import { artifactRevision } from "@/shared/types/artifact";
 import { run as runAgent } from "@/shared/lib/agent";
 import { assistant, calls, testClient, user } from "@/shared/lib/test-support/ai";
 import { createAgentTool } from "@/features/tools/lib/subagent";
+import type { ToolContext } from "@/shared/types/chat";
+import { SCRIPT_EXECUTION_SCHEMA } from "./executionToolSchemas";
 
 describe("FileSystemManager.renameFile", () => {
   beforeEach(() => {
@@ -702,6 +704,53 @@ describe("coordinated artifact tools", () => {
     );
     expect(JSON.stringify(result)).toContain("changed since");
     expect(files.get("/new.txt")?.content).toBe("second external");
+  });
+
+  it("runs one turn's parallel workspace tools in call order", async () => {
+    // TanStack starts a turn's server tools together; slow writes would let a
+    // later call overtake the edit if the workspace lock did not keep call order.
+    opfs.writeArtifact.mockImplementation(
+      async (_chatId: string, path: string, content: string, contentType?: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        files.set(path, { content, contentType });
+      },
+    );
+    const fs = new FileSystemManager("one-turn");
+    const executor = vi.fn<SandboxExecutor>(async ({ files: mounted }) => ({
+      success: true,
+      output: mounted?.["/data.csv"]?.content ?? "missing",
+      files: { ...mounted, "/report.txt": { content: `rows: ${mounted?.["/data.csv"]?.content}` } },
+    }));
+    const tools = [
+      ...new ArtifactReadWriteManager().createTools(() => fs, { namespace: "artifacts" }),
+      // As the application's execute_script: one workspace transaction per call.
+      {
+        name: "execute_script",
+        description: "Run a script.",
+        inputSchema: SCRIPT_EXECUTION_SCHEMA,
+        execute: async (args: Record<string, unknown>, execution?: { context?: ToolContext }) => {
+          const result = await executeArtifactCode({ fs, executor, args, context: execution?.context });
+          return [{ type: "text" as const, content: result.output }];
+        },
+      },
+    ];
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce(
+        calls(
+          ["edit", "artifacts_edit", wholeFile("/data.csv", "a,b")],
+          ["script", "execute_script", { language: "python", code: "report()" }],
+          ["read", "artifacts_read", { path: "/report.txt" }],
+        ),
+      )
+      .mockResolvedValue(assistant("Done"));
+    const result = await runAgent(testClient(complete), "model", "", [user("Report")], tools);
+    expect(result.status).toBe("completed");
+    expect(executor).toHaveBeenCalledOnce();
+    const outputs = JSON.stringify(result.messages);
+    expect(outputs).toContain("a,b");
+    expect(outputs).toContain("rows: a,b");
+    expect(files.get("/report.txt")?.content).toBe("rows: a,b");
   });
 
   it("holds the snapshot lock across a commit and queues writes through another manager", async () => {

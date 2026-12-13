@@ -19,6 +19,57 @@ const tool = (execute: Tool["execute"] = async () => output("Written")): Tool =>
 const results = (messages: UIMessage[]) => messages.flatMap(toolResults);
 
 describe("TanStack agent lifecycle", () => {
+  it("overlaps one turn's parallel calls and runs the others in call order", async () => {
+    const events: string[] = [];
+    let lookupStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      lookupStarted = resolve;
+    });
+    const named = (name: string, execute: Tool["execute"], parallel?: boolean): Tool => ({
+      ...tool(execute),
+      name,
+      ...(parallel && { parallel }),
+    });
+    const tools = [
+      // Finishes only once the second lookup has started: serial lookups would hang.
+      named(
+        "search",
+        async () => {
+          await started;
+          events.push("search");
+          return output("found");
+        },
+        true,
+      ),
+      named(
+        "fetch",
+        async () => {
+          lookupStarted();
+          events.push("fetch");
+          return output("fetched");
+        },
+        true,
+      ),
+      // Like project_copy: awaits before writing, so only the order keeps it ahead of the script.
+      named("copy", async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        events.push("copy");
+        return output("copied");
+      }),
+      named("script", async () => {
+        events.push("script");
+        return output("ran");
+      }),
+    ];
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce(calls(["1", "search"], ["2", "fetch"], ["3", "copy"], ["4", "script"]))
+      .mockResolvedValueOnce(done);
+    const result = await run(testClient(complete), "model", "", prompt, tools);
+    expect(result.status).toBe("completed");
+    expect(events).toEqual(["fetch", "search", "copy", "script"]);
+  });
+
   it("persists native widgets with the originating tool call without sending their HTML to the model", async () => {
     const complete = vi.fn().mockResolvedValueOnce(call()).mockResolvedValueOnce(done);
     const resource = { uri: "ui://app", mimeType: "text/html;profile=mcp-app", text: "<p>Private widget HTML</p>" };

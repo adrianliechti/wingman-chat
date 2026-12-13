@@ -166,6 +166,9 @@ function createImageTool({ client, catalog, models, rendererModel, elicitation, 
   return {
     name: "create_image",
     needsApproval: elicitation,
+    // Each image gets a new file whose path only the result reveals, so several
+    // images can render at once; later non-parallel calls still wait for them.
+    parallel: true,
     display: {
       header: (args, state) => {
         const edit = Array.isArray(args?.images) && args.images.some((path) => typeof path === "string" && path.trim());

@@ -96,6 +96,7 @@ function createSearchTool(
 ): Tool {
   return {
     name: "repository_search",
+    parallel: true,
     display: {
       header: (args, state) => ({
         icon: Search,

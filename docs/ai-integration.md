@@ -142,6 +142,18 @@ tool results, including empty results. One-shot interpreter
 their own prompt and no tools. Noninteractive callers collect messages using
 TanStack's `StreamProcessor`; they do not create an interactive `ChatClient`.
 
+TanStack starts a turn's server tools together, in call order. `streamRun`
+orders them with a scheduler: tools marked `parallel` overlap with their
+`parallel` neighbours, and any other call waits for every earlier call and
+holds back the calls after it, as wingman-agent does with read-only effects.
+Artifact, project, repository and skill lookups, `list_skills`, the internet
+server, MCP tools annotated `readOnlyHint`, and `create_image`, which writes
+only new files that later calls cannot know, are parallel. Edits, scripts,
+`project_copy`, `ask_questions`, `artifacts_open` and other MCP tools keep
+their call order, so a script sees a copy, image or MCP change requested
+before it. The per-chat workspace lock already serializes every artifact
+operation in request order. Delegated agents are not scheduled.
+
 `AgentRunController` and its parallel lifecycle event protocol have been removed.
 Chat progress follows native middleware callbacks and stream chunks. Tool-result
 cleanup uses `onToolPhaseComplete.results` instead of scanning the transcript.
