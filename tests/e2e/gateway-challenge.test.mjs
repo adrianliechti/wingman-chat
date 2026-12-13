@@ -508,7 +508,7 @@ void describe("Wingman real-model challenge E2E", { concurrency: false }, () => 
 1. Read /brief.txt and use its token.
 2. Create /result.json with the intentionally invalid content {"token":"ORBIT-731",}.
 3. Observe the JSON validation error, inspect /result.json, then repair it with artifacts_edit so its final JSON is exactly {"token":"ORBIT-731","status":"ready","value":42}.
-4. Create /assets/note.txt containing exactly source=ORBIT-731, then move it to /sources/note.txt.
+4. Create /assets/note.txt containing exactly source=ORBIT-731, then move it to /sources/note.txt with move_to.
 5. List all files with artifacts_glob using the pattern **/* and only then reply with exactly ARTIFACT_WORKFLOW_OK.
 Do not skip the intentional invalid write or its edit repair.`,
               [user("Build and validate the artifact fixture.")],
@@ -531,17 +531,11 @@ Do not skip the intentional invalid write or its edit repair.`,
             assert.equal(await workspace.read("/assets/note.txt"), undefined);
 
             const names = contentParts(result.messages, "tool_call").map((part) => part.name);
-            for (const required of [
-              "artifacts_read",
-              "artifacts_create",
-              "artifacts_edit",
-              "artifacts_move",
-              "artifacts_glob",
-            ]) {
+            for (const required of ["artifacts_read", "artifacts_edit", "artifacts_glob"]) {
               assert(names.includes(required), `The workflow never called ${required}`);
             }
             assert(
-              resultTexts(result.messages, "artifacts_create").some((text) => text.includes("validation errors")),
+              resultTexts(result.messages, "artifacts_edit").some((text) => text.includes("validation errors")),
               "The intentionally invalid JSON did not surface validation feedback",
             );
             assert(

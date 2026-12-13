@@ -1,6 +1,7 @@
 import { Shapes } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ARTIFACT_VALIDATORS } from "@/features/artifacts/lib/artifactValidators";
+import { readArtifactDocument } from "@/features/artifacts/lib/artifactDocuments";
 import { SCRIPT_EXECUTION_SCHEMA } from "@/features/artifacts/lib/executionToolSchemas";
 import { resolveArtifactFileSystem, type FileSystemManager } from "@/features/artifacts/lib/fs";
 import type { ArtifactReadWriteManager } from "@/features/artifacts/lib/artifactFileTools";
@@ -82,6 +83,7 @@ export function useArtifactsProvider(): ToolProvider | null {
       namespace: "artifacts",
       spaceName: "artifact workspace",
       validators: ARTIFACT_VALIDATORS,
+      readDocument: readArtifactDocument,
     });
     const runCode = async (options: Omit<Parameters<typeof executeScript>[0], "fs">) => {
       const workspace = resolveArtifactFileSystem(fs, options.context?.chatId);

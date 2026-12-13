@@ -170,6 +170,11 @@ describe("FileSystemManager.applyOverlayDelta", () => {
   });
 });
 
+/** Edit arguments that write a whole file: a new one, or all content of an existing one. */
+const wholeFile = (path: string, content: string) => ({
+  edits: [{ path, old_string: "", new_string: content, replace_all: true }],
+});
+
 describe("coordinated artifact tools", () => {
   let files: Map<string, { content: string; contentType?: string }>;
   beforeEach(() => {
@@ -203,7 +208,10 @@ describe("coordinated artifact tools", () => {
       return part.content;
     };
     const path = "/home/user/data/new.txt";
-    expect(JSON.parse(await invoke("create", { path: "data/new.txt", content: "hello" })).path).toBe(path);
+    const created = JSON.parse(
+      await invoke("edit", { edits: [{ path: "data/new.txt", old_string: "", new_string: "hello" }] }),
+    );
+    expect(created).toMatchObject({ paths: [path], created: [path] });
     expect(files.get("/data/new.txt")?.content).toBe("hello");
     expect(await invoke("glob", { path: "/home/user", pattern: "/home/user/data/*.txt" })).toContain(path);
     expect(await invoke("grep", { path: "/home/user/data", pattern: "hello" })).toBe(path);
@@ -211,8 +219,14 @@ describe("coordinated artifact tools", () => {
     const edits = [{ path, old_string: "hello", new_string: "edited" }];
     expect(JSON.parse(await invoke("edit", { edits })).paths).toEqual([path]);
     expect(files.get("/data/new.txt")?.content).toBe("edited");
-    expect(JSON.parse(await invoke("delete", { path })).path).toBe(path);
-    expect(files.has("/data/new.txt")).toBe(false);
+    const archived = "/home/user/archive/new.txt";
+    const moved = JSON.parse(
+      await invoke("edit", { edits: [{ path, old_string: "", new_string: "", move_to: archived }] }),
+    );
+    expect(moved.moved).toEqual([{ from: path, to: archived }]);
+    expect(files.get("/archive/new.txt")?.content).toBe("edited");
+    expect(JSON.parse(await invoke("delete", { path: archived })).path).toBe(archived);
+    expect(files.has("/archive/new.txt")).toBe(false);
   });
 
   it("notifies subscribers through other managers for the same chat and cleans up subscriptions", async () => {
@@ -484,6 +498,47 @@ describe("coordinated artifact tools", () => {
     expect(files.get("/a.txt")?.content).toBe("again externally changed");
   });
 
+  it("moves a file through an edit as a rename, and puts it back when a write of the batch is stale", async () => {
+    const fs = new FileSystemManager("moves");
+    const tools = new ArtifactReadWriteManager().createTools(() => fs, { namespace: "artifacts" });
+    const invoke = (name: string, args: Record<string, unknown>) =>
+      tools.find((tool) => tool.name === name)!.execute(args, { context: { runId: "one" }, emitCustomEvent() {} });
+    await invoke("artifacts_read", { path: "/b.txt" });
+    await fs.createFile("/b.txt", "beta externally changed");
+    const batch = {
+      edits: [
+        { path: "/a.txt", old_string: "alpha", new_string: "A", move_to: "/archive/a.txt" },
+        { path: "/b.txt", old_string: "beta", new_string: "B" },
+      ],
+    };
+
+    expect(JSON.stringify(await invoke("artifacts_edit", batch))).toContain("changed since");
+    expect(Object.fromEntries([...files].map(([path, file]) => [path, file.content]))).toEqual({
+      "/a.txt": "alpha",
+      "/b.txt": "beta externally changed",
+    });
+
+    await invoke("artifacts_read", { path: "/b.txt" });
+    opfs.archiveArtifactRevision.mockClear();
+    expect(JSON.stringify(await invoke("artifacts_edit", batch))).toContain("moved 1 file");
+    expect(Object.fromEntries([...files].map(([path, file]) => [path, file.content]))).toEqual({
+      "/archive/a.txt": "A",
+      "/b.txt": "B externally changed",
+    });
+    // The file keeps its history at the new path; the log says how each revision came about.
+    expect(opfs.copyArtifactRevisionHistory).toHaveBeenLastCalledWith("moves", "/a.txt", "/archive/a.txt");
+    const reasons = opfs.archiveArtifactRevision.mock.calls.map(([, revision]) => [
+      revision.path,
+      revision.origin?.actor,
+      revision.origin?.reason,
+    ]);
+    expect(reasons).toContainEqual(["/archive/a.txt", "assistant", "rename"]);
+    expect(reasons).toContainEqual(["/archive/a.txt", "assistant", "edit"]);
+    // The assistant's own move and edit leave it with a current view of the file.
+    await invoke("artifacts_edit", { edits: [{ path: "/archive/a.txt", old_string: "A", new_string: "again" }] });
+    expect(files.get("/archive/a.txt")?.content).toBe("again");
+  });
+
   it("reports files that changed after the assistant read them until it reads them again", async () => {
     const fs = new FileSystemManager("changed-since");
     const manager = new ArtifactReadWriteManager();
@@ -520,17 +575,11 @@ describe("coordinated artifact tools", () => {
       (context) => resolveArtifactFileSystem(selected, context?.chatId),
       { namespace: "artifacts" },
     );
-    const create = tools.find((tool) => tool.name === "artifacts_create")!;
-    await create.execute(
-      { path: "/draft.txt", content: "draft" },
-      { context: { chatId: "origin" }, emitCustomEvent() {} },
-    );
+    const edit = tools.find((tool) => tool.name === "artifacts_edit")!;
+    await edit.execute(wholeFile("/draft.txt", "draft"), { context: { chatId: "origin" }, emitCustomEvent() {} });
     expect(origin.get("/draft.txt")?.content).toBe("draft");
     selected = new FileSystemManager("other");
-    await create.execute(
-      { path: "/a.txt", content: "updated" },
-      { context: { chatId: "origin" }, emitCustomEvent() {} },
-    );
+    await edit.execute(wholeFile("/a.txt", "updated"), { context: { chatId: "origin" }, emitCustomEvent() {} });
     expect(origin.get("/a.txt")?.content).toBe("updated");
     expect(other.get("/a.txt")?.content).toBe("other chat");
     expect(resolveArtifactFileSystem(selected, "other")).toBe(selected);
@@ -624,11 +673,8 @@ describe("coordinated artifact tools", () => {
       );
     }
     const result = await tools
-      .find((tool) => tool.name === "artifacts_create")!
-      .execute(
-        { path: "/a.txt", content: "overwrite" },
-        { context: { runId: "next-parent-turn" }, emitCustomEvent() {} },
-      );
+      .find((tool) => tool.name === "artifacts_edit")!
+      .execute(wholeFile("/a.txt", "overwrite"), { context: { runId: "next-parent-turn" }, emitCustomEvent() {} });
     expect(JSON.stringify(result)).toContain("changed since");
     expect(files.get("/a.txt")?.content).toBe("external");
   });
@@ -636,18 +682,14 @@ describe("coordinated artifact tools", () => {
   it("shares its successful write baseline across exclusive chat and voice turns", async () => {
     const fs = new FileSystemManager("turns");
     const tools = new ArtifactReadWriteManager().createTools(() => fs, { namespace: "artifacts" });
-    const create = tools.find((tool) => tool.name === "artifacts_create")!;
-    await create.execute(
-      { path: "/new.txt", content: "first" },
-      {
-        context: {
-          runId: "chat-turn",
-          invocationContext: {},
-        },
-        emitCustomEvent() {},
-      },
-    );
     const edit = tools.find((tool) => tool.name === "artifacts_edit")!;
+    await edit.execute(wholeFile("/new.txt", "first"), {
+      context: {
+        runId: "chat-turn",
+        invocationContext: {},
+      },
+      emitCustomEvent() {},
+    });
     await edit.execute(
       { edits: [{ path: "/new.txt", old_string: "first", new_string: "second" }] },
       { context: { runId: "voice-turn" }, emitCustomEvent() {} },

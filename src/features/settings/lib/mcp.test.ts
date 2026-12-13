@@ -45,14 +45,14 @@ it("presents Internet as a primary feature with readable research input", () => 
     preview: "Find recent primary sources. Compare their findings.",
   });
   expect(resolveToolHeader(tool, tool.name, JSON.stringify(args), {}).label).toBe("Deep research");
-  expect(resolveToolInput(tool, JSON.stringify(args))).toEqual([
+  expect(resolveToolInput(tool, tool.name, JSON.stringify(args))).toEqual([
     { name: "Instructions", code: args.instructions, language: "markdown" },
   ]);
   expect(resolveToolOutput(tool, [{ type: "text", content: "## Findings" }])).toEqual({
     code: "## Findings",
     language: "markdown",
   });
-  expect(resolveToolInput(tool, JSON.stringify({ ...args, focus: "news" }))[1]).toEqual({
+  expect(resolveToolInput(tool, tool.name, JSON.stringify({ ...args, focus: "news" }))[1]).toEqual({
     name: "Focus",
     code: "news",
     language: "text",

@@ -50,7 +50,7 @@ Adopt that representation for Wingman's durable notes and exchange format. Wingm
 
 **Proposed behavior.** A future agent should receive the smallest set of memories that changes how it should handle the current task. It should be able to recover supporting detail when needed.
 
-Dedicated model-facing memory tools are optional. The current [shared file-tool factory](../src/shared/lib/file-tools.ts) already provides read, grep, glob, create, edit, delete, and move over a pluggable `WritableFileSource`. Prefer exposing an agent's memory through these existing operations. The selected mount is `/.memory/`, routing to `agents/{agentId}/memory/` in OPFS, while ordinary artifact paths retain their conversation storage. The [artifact filesystem](../src/features/artifacts/lib/fs.ts) remains scoped by `chatId`; the new memory adapter routes this mount separately.
+Dedicated model-facing memory tools are optional. The current [shared file-tool factory](../src/shared/lib/file-tools.ts) already provides read, grep, glob, edit (which also creates and moves files) and delete over a pluggable `WritableFileSource`. Prefer exposing an agent's memory through these existing operations. The selected mount is `/.memory/`, routing to `agents/{agentId}/memory/` in OPFS, while ordinary artifact paths retain their conversation storage. The [artifact filesystem](../src/features/artifacts/lib/fs.ts) remains scoped by `chatId`; the new memory adapter routes this mount separately.
 
 ```text
 /.memory/index.md             -> agents/{agentId}/memory/index.md

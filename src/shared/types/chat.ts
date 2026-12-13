@@ -214,8 +214,8 @@ export type ToolDisplay = {
     /** Hide the preview entirely (the label already carries the detail). */
     suppressPreview?: boolean;
   };
-  /** Expanded input blocks; return `[]` to hide input, omit to fall back to generic arguments. */
-  input?: (args: Record<string, unknown> | null) => ToolDisplayBlock[];
+  /** Expanded input blocks; return `[]` to hide input, `null` or omit to fall back to generic arguments. */
+  input?: (args: Record<string, unknown> | null) => ToolDisplayBlock[] | null;
   /** Expanded success output; return `null` to fall back to generic result rendering. */
   output?: (result: ContentPart[], args?: Record<string, unknown> | null) => ToolDisplayBlock | null;
 };

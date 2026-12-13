@@ -1,11 +1,19 @@
 import { BrainCircuit } from "lucide-react";
 import type { ToolDisplay, ToolDisplayState } from "@/shared/types/chat";
 import { isMemoryPath, memoryPath } from "./memoryDocument";
+import { editKind } from "@/shared/lib/file-tools";
 import { toolArgumentPath } from "@/shared/lib/toolArguments";
 import { toolPreviewList, toolPreviewText } from "@/shared/lib/toolPreview";
 
 export function memoryOperationPaths(operation: string, args: Record<string, unknown>): unknown[] {
-  if (operation === "edit") return Array.isArray(args.edits) ? args.edits.map((edit) => toolArgumentPath(edit)) : [];
+  if (operation === "edit") {
+    const edits: unknown[] = Array.isArray(args.edits) ? args.edits : [];
+    return edits.flatMap((edit) => {
+      const entry = edit && typeof edit === "object" ? (edit as Record<string, unknown>) : undefined;
+      return [toolArgumentPath(entry), ...(entry?.move_to ? [entry.move_to] : [])];
+    });
+  }
+  // create and move calls remain in conversations saved before edit took over both.
   if (operation === "move") return [args.from, args.to];
   return [operation === "glob" || operation === "grep" ? (args.path ?? "/") : toolArgumentPath(args)];
 }
@@ -27,10 +35,12 @@ export function memoryFileHeader(
   state: ToolDisplayState,
 ): ReturnType<NonNullable<ToolDisplay["header"]>> | undefined {
   if (!args || !name.startsWith("artifacts_")) return;
-  const operation = name.slice("artifacts_".length);
+  const called = name.slice("artifacts_".length);
+  // An edit that only creates notes, or only moves them, reads as that.
+  const operation = called === "edit" ? editKind(args) : called;
   const label = labels[operation];
   if (!label) return;
-  const paths = [...new Set(memoryOperationPaths(operation, args).filter(isMemoryPath))] as string[];
+  const paths = [...new Set(memoryOperationPaths(called, args).filter(isMemoryPath))] as string[];
   if (!paths.length) return;
   const note = (path: string) => {
     try {

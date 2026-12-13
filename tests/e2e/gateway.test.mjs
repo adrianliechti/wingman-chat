@@ -580,7 +580,7 @@ void describe("Wingman gateway E2E", { concurrency: false }, () => {
       const result = await run(
         client,
         artifactModel,
-        'Create the requested artifact by calling artifacts_create exactly once with path "/result.json" and content "{\\"status\\":\\"ok\\",\\"value\\":42}". Do not call execute_script or ask_questions. After the tool result, reply briefly that the artifact is complete.',
+        'Create the requested artifact by calling artifacts_edit exactly once with one entry: path "/result.json", an empty old_string, and new_string "{\\"status\\":\\"ok\\",\\"value\\":42}". Do not call execute_script or ask_questions. After the tool result, reply briefly that the artifact is complete.',
         [{ role: Role.User, content: [{ type: "text", text: "Create the deterministic JSON artifact." }] }],
         tools,
         {
@@ -597,7 +597,7 @@ void describe("Wingman gateway E2E", { concurrency: false }, () => {
         JSON.stringify(checks),
       );
 
-      const toolResult = contentParts(result.messages, "tool_result").find((part) => part.name === "artifacts_create");
+      const toolResult = contentParts(result.messages, "tool_result").find((part) => part.name === "artifacts_edit");
       const delta = artifactModule.artifactDeltaFromMeta(toolResult?.meta);
       assert.equal(delta?.mutations[0]?.operation, "create");
       assert.equal(delta?.mutations[0]?.path, "/result.json");

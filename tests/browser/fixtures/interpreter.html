@@ -102,9 +102,8 @@
             tools
               .find((tool) => tool.name === name)
               .execute(args, { context: { runId: "browser-run" }, emitCustomEvent() {} });
-          const created = await invoke("artifacts_create", {
-            path: "/bom.txt",
-            content: "\uFEFFalpha\r\nbeta\r\n",
+          const created = await invoke("artifacts_edit", {
+            edits: [{ path: "/bom.txt", old_string: "", new_string: "\uFEFFalpha\r\nbeta\r\n" }],
           });
           const edited = await invoke("artifacts_edit", {
             edits: [{ path: "/bom.txt", old_string: "alpha", new_string: "ALPHA" }],

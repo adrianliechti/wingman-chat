@@ -56,7 +56,10 @@ export const ChatToolMessage = memo(function ChatToolMessage({
     typeof appProviderId === "string" &&
     app?.resource.uri.startsWith("ui://") &&
     providers.some((p) => p.id === appProviderId);
-  const inputBlocks = useMemo(() => resolveToolInput(toolDef, call.arguments), [toolDef, call.arguments]);
+  const inputBlocks = useMemo(
+    () => resolveToolInput(toolDef, call.name, call.arguments),
+    [toolDef, call.name, call.arguments],
+  );
   const toolOutput = useMemo(() => (result ? toolResultContent(result) : undefined), [result]);
   const header = resolveToolHeader(toolDef, call.name, call.arguments, {
     error: isToolError,

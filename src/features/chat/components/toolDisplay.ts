@@ -1,3 +1,4 @@
+import { retiredFileToolDisplay } from "@/shared/lib/file-tools";
 import { tryParseToolArguments } from "@/shared/lib/toolArguments";
 import { getToolDisplayName } from "@/shared/lib/utils";
 import type { ContentPart } from "@tanstack/ai";
@@ -65,7 +66,9 @@ export function resolveToolHeader(
     };
   }
   const h =
-    memoryFileHeader(name, args, state) ?? projectToolHeader(name, args, state) ?? tool?.display?.header?.(args, state);
+    memoryFileHeader(name, args, state) ??
+    projectToolHeader(name, args, state) ??
+    (tool?.display ?? retiredFileToolDisplay(name))?.header?.(args, state);
   const label = tool?.title ?? getToolDisplayName(name);
   const progress = state.running ? state.progress : undefined;
   const percentage =
@@ -86,9 +89,13 @@ export function resolveToolHeader(
 }
 
 /** Expanded input blocks: the tool's `display.input`, else a best-effort arguments block. */
-export function resolveToolInput(tool: Tool | undefined, rawArgs: string | undefined): ToolDisplayBlock[] {
-  const input = tool?.display?.input;
-  return input ? input(tryParseToolArguments(rawArgs ?? "")) : defaultInputBlocks(rawArgs);
+export function resolveToolInput(
+  tool: Tool | undefined,
+  name: string,
+  rawArgs: string | undefined,
+): ToolDisplayBlock[] {
+  const input = (tool?.display ?? retiredFileToolDisplay(name))?.input;
+  return input?.(tryParseToolArguments(rawArgs ?? "")) ?? defaultInputBlocks(rawArgs);
 }
 
 /**

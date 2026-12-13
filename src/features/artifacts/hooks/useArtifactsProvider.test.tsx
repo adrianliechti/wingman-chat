@@ -115,8 +115,8 @@ describe("artifacts_open", () => {
   it("is available whenever artifacts are enabled and preserves manual controls", async () => {
     openTool();
     // The tool owns its trigger rule, so agents that are not offered the tool never read it.
-    expect(openTool().description).toContain("on the finished file after saving and before replying");
-    expect(openTool().description).toContain("files without a preview only when the user asks");
+    expect(openTool().description).toContain("Before replying, open the finished file");
+    expect(openTool().description).toContain("open intermediate files only when asked");
     expect(provider?.instructions).not.toContain("artifacts_open");
     expect(provider?.runtimeContext).toContain("panel_open: false");
     expectClosed();
@@ -228,11 +228,13 @@ describe("artifacts_open", () => {
     expect(setError).toHaveBeenCalledWith({ code: "ARTIFACT_OPEN_ERROR", message });
     expectClosed();
   });
-  it("does not automatically open when existing create/edit tools are used", async () => {
-    const create = provider!.tools.find((tool) => tool.name === "artifacts_create")!;
+  it("does not automatically open when the edit tool creates or changes a file", async () => {
     const edit = provider!.tools.find((tool) => tool.name === "artifacts_edit")!;
     await act(async () => {
-      await create.execute({ path: "/new.md", content: "Original sentence." }, execution());
+      await edit.execute(
+        { edits: [{ path: "/new.md", old_string: "", new_string: "Original sentence." }] },
+        execution(),
+      );
       await edit.execute({ edits: [{ path: "/new.md", old_string: "Original", new_string: "Revised" }] }, execution());
     });
     expect(fixture.files.get("/new.md")).toBe("Revised sentence.");

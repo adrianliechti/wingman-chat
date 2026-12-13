@@ -43,7 +43,7 @@ it("resolves provider questions before the built-in fallback, preserving their d
   const providers = [{ id: "survey", name: "Survey", tools: [providerTool] }];
   const resolved = findTool(providers, "ask_questions");
   expect(resolved).toBe(providerTool);
-  expect(resolveToolInput(resolved, '{"survey":"customer"}')).toEqual([
+  expect(resolveToolInput(resolved, "ask_questions", '{"survey":"customer"}')).toEqual([
     { name: "Arguments", code: '{\n  "survey": "customer"\n}', language: "json" },
   ]);
   expect(resolveToolOutput(resolved, [{ type: "text", content: "Survey complete" }])).toEqual({
@@ -57,7 +57,7 @@ it("resolves provider questions before the built-in fallback, preserving their d
 });
 
 describe("tool headers", () => {
-  it.each(["read", "create", "delete"])("shows the target for %s in every state", (operation) => {
+  it.each(["read", "delete"])("shows the target for %s in every state", (operation) => {
     for (const state of [{}, { running: true }, { error: true }]) {
       for (const key of ["path", "file_path"]) {
         const args = JSON.stringify({ [key]: "/pages/dashboard.html", content: "<html>...</html>" });
@@ -69,14 +69,35 @@ describe("tool headers", () => {
   });
 
   it("does not flash file content while the path is still streaming", () => {
-    const create = tool("create");
-    const raw = '{"content":"<html><body>A dashboard</body></html>","path"';
+    const edit = tool("edit");
+    const raw = '{"edits":[{"new_string":"<html><body>A dashboard</body></html>","old_string":"","path"';
     for (let length = 0; length <= raw.length; length++) {
-      expect(resolveToolHeader(create, create.name, raw.slice(0, length), { running: true }).preview).toBeNull();
+      expect(resolveToolHeader(edit, edit.name, raw.slice(0, length), { running: true }).preview).toBeNull();
     }
-    expect(resolveToolInput(create, JSON.stringify({ path: "/index.html", content: "<html>...</html>" }))).toEqual([
-      { code: "<html>...</html>", language: "html" },
+  });
+
+  it("shows a batch that only creates files as created files, with their content as the input", () => {
+    const edit = tool("edit");
+    const page = { path: "/index.html", old_string: "", new_string: "<html>...</html>" };
+    const one = JSON.stringify({ edits: [page] });
+    expect(resolveToolHeader(edit, edit.name, one, { running: true }).label).toBe("Creating file…");
+    expect(resolveToolHeader(edit, edit.name, one, {})).toMatchObject({ label: "Created file", preview: "index.html" });
+    expect(resolveToolInput(edit, edit.name, one)).toEqual([{ code: "<html>...</html>", language: "html" }]);
+
+    const two = JSON.stringify({ edits: [page, { path: "/style.css", old_string: "", new_string: "body {}" }] });
+    expect(resolveToolHeader(edit, edit.name, two, {}).label).toBe("Created files");
+    expect(resolveToolInput(edit, edit.name, two)).toEqual([
+      { code: "<html>...</html>", language: "html", name: "/index.html" },
+      { code: "body {}", language: "css", name: "/style.css" },
     ]);
+
+    // Replacing all of a file is an edit, shown as the content it now has; a replacement keeps its arguments.
+    const rewrite = JSON.stringify({ edits: [{ ...page, replace_all: true }] });
+    expect(resolveToolHeader(edit, edit.name, rewrite, {}).label).toBe("Edited file");
+    expect(resolveToolInput(edit, edit.name, rewrite)).toEqual([{ code: "<html>...</html>", language: "html" }]);
+    const replacement = JSON.stringify({ edits: [{ path: "/index.html", old_string: "a", new_string: "b" }, page] });
+    expect(resolveToolHeader(edit, edit.name, replacement, {}).label).toBe("Edited file");
+    expect(resolveToolInput(edit, edit.name, replacement)).toMatchObject([{ name: "Arguments", language: "json" }]);
   });
 
   it("shows filenames and a count for batches, deduplicating repeated edits", () => {
@@ -101,11 +122,22 @@ describe("tool headers", () => {
   });
 
   it("shows source and destination for moves, including partial arguments", () => {
-    const move = tool("move");
-    expect(
-      resolveToolHeader(move, move.name, '{"from":"/old.html","to":"/pages/new.html"}', { running: true }),
-    ).toMatchObject({ label: "Moving file…", preview: "old.html → pages/new.html" });
-    expect(resolveToolHeader(move, move.name, '{"from":"/old.html"', { running: true }).preview).toBe("old.html");
+    const edit = tool("edit");
+    const move = (to: string, path = "/old.html") => ({ path, old_string: "", new_string: "", move_to: to });
+    const one = JSON.stringify({ edits: [move("/pages/new.html")] });
+    expect(resolveToolHeader(edit, edit.name, one, { running: true })).toMatchObject({
+      label: "Moving file…",
+      preview: "old.html → pages/new.html",
+    });
+    expect(resolveToolHeader(edit, edit.name, one.slice(0, one.indexOf(',"move_to"')), { running: true }).preview).toBe(
+      "old.html",
+    );
+    const two = JSON.stringify({ edits: [move("/pages/new.html"), move("/pages/b.html", "/b.html")] });
+    expect(resolveToolHeader(edit, edit.name, two, {})).toMatchObject({
+      label: "Moved files",
+      preview: "2 files: old.html, b.html",
+    });
+    expect(resolveToolInput(edit, edit.name, two)).toMatchObject([{ name: "Arguments" }]);
     expect(resolveToolHeader(tool("delete"), "artifacts_delete", '{"path":"/old.html"}', { running: true }).label).toBe(
       "Deleting file…",
     );
@@ -121,7 +153,7 @@ describe("tool headers", () => {
   });
 
   it("lets a tool explicitly hide a generic preview and normalizes custom previews", () => {
-    const hidden = { ...tool("create"), display: { header: () => ({ preview: null }) } };
+    const hidden = { ...tool("delete"), display: { header: () => ({ preview: null }) } };
     expect(resolveToolHeader(hidden, hidden.name, '{"prompt":"generic text"}', {}).preview).toBeNull();
     const custom = { ...hidden, display: { header: () => ({ preview: "  one\n two  " }) } };
     expect(resolveToolHeader(custom, custom.name, "{}", {}).preview).toBe("one two");
@@ -153,9 +185,26 @@ describe("tool headers", () => {
       resolveToolHeader(undefined, DISCOVERY_TOOL_NAME, '{"toolNames":["artifacts_read"]}', {}).preview,
     ).toBeTruthy();
     expect(resolveToolHeader(undefined, "external_tool", '{"content":"<html>...</html>"}', {}).preview).toBeNull();
-    expect(
-      resolveToolHeader(undefined, "artifacts_create", '{"file_path":"/old.html","content":"<html>...</html>"}', {})
-        .preview,
-    ).toBe("old.html");
+  });
+
+  it("keeps create and move calls of saved conversations readable after edit took over both", () => {
+    const created = '{"file_path":"/old.html","content":"<html>...</html>"}';
+    expect(findTool([{ id: "artifacts", name: "Artifacts", tools }], "artifacts_create")).toBeUndefined();
+    expect(resolveToolHeader(undefined, "artifacts_create", created, {})).toMatchObject({
+      label: "Created file",
+      preview: "old.html",
+    });
+    expect(resolveToolHeader(undefined, "artifacts_create", created, { error: true }).label).toBe("Create failed");
+    expect(resolveToolInput(undefined, "artifacts_create", created)).toEqual([
+      { code: "<html>...</html>", language: "html" },
+    ]);
+    const moved = '{"from":"/old.html","to":"/pages/new.html"}';
+    expect(resolveToolHeader(undefined, "artifacts_move", moved, {})).toMatchObject({
+      label: "Moved file",
+      preview: "old.html → pages/new.html",
+    });
+    expect(resolveToolInput(undefined, "artifacts_move", moved)).toMatchObject([{ name: "Arguments" }]);
+    // Another server's tool of a similar name is not a file tool.
+    expect(resolveToolHeader(undefined, "crm_create", created, {}).label).toBe("Crm Create");
   });
 });

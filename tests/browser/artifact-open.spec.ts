@@ -11,10 +11,9 @@ for (const mobile of [false, true]) {
     await page.evaluate(
       (id) =>
         window.artifactsE2E.tool(
-          "artifacts_create",
+          "artifacts_edit",
           {
-            path: "/note.md",
-            content: "# Meeting note\n\nOriginal sentence.\n",
+            edits: [{ path: "/note.md", old_string: "", new_string: "# Meeting note\n\nOriginal sentence.\n" }],
           },
           id,
         ),
@@ -23,7 +22,7 @@ for (const mobile of [false, true]) {
     await expect.poll(() => page.evaluate(() => window.artifactsE2E.state().drawer)).toBe(false);
     expect(
       await page.evaluate((id) => window.artifactsE2E.tool("artifacts_open", { path: "/note.md" }, id), id),
-    ).toEqual([{ type: "text", content: "Opened artifact: /note.md." }]);
+    ).toEqual([{ type: "text", content: "Opened artifact: /home/user/note.md." }]);
     const panel = page.getByRole("region", { name: "Artifact panel" });
     await expect(panel.getByRole("heading", { name: "Meeting note", exact: true })).toBeVisible();
     await expect(panel.getByText("Original sentence.", { exact: true })).toBeVisible();

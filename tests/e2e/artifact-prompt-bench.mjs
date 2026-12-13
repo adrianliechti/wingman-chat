@@ -15,6 +15,8 @@
  * The report lands in the directory printed at the start.
  */
 import { convertSchemaToJsonSchema, maxIterations } from "@tanstack/ai";
+import { Window } from "happy-dom";
+import JSZip from "jszip";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -47,6 +49,39 @@ const SALES_CSV = [
   "West,2026-01,760.00,7",
   "West,2026-02,640.40,6",
 ].join("\n");
+const LAUNCH_NOTES =
+  "launch notes\n\nwe want to ship the new billing page in the second quarter. ada builds it, lin tests it.\n" +
+  "budget is 12000. we tell customers by email two weeks before.\n";
+const DRAFTS = { "/draft-a.md": "# Draft A\n\nAlpha.\n", "/draft-b.md": "# Draft B\n\nBeta.\n" };
+const REMINDER = "Remember the milk.\n";
+/** A product catalogue of about 30 KB: copying it into a tool call costs thousands of output tokens. */
+const CATALOGUE = [
+  "<!doctype html>",
+  '<html lang="en">',
+  "<head>",
+  '  <meta charset="utf-8">',
+  "  <title>Northwind Outdoor catalogue</title>",
+  '  <link rel="stylesheet" href="styles.css">',
+  "</head>",
+  "<body>",
+  "  <h1>Northwind Outdoor catalogue</h1>",
+  '  <main class="grid">',
+  ...Array.from({ length: 110 }, (_, index) => {
+    const id = String(index + 1).padStart(3, "0");
+    return [
+      `    <article class="product-card" data-sku="NW-${id}">`,
+      `      <h2>Trail item ${id}</h2>`,
+      `      <p class="price">CHF ${(19 + ((index * 37) % 380)).toFixed(2)}</p>`,
+      `      <p>Weatherproof gear for day hikes and alpine tours, tested on route ${id}.</p>`,
+      '      <button type="button">Add to cart</button>',
+      "    </article>",
+    ].join("\n");
+  }),
+  "  </main>",
+  "</body>",
+  "</html>",
+  "",
+].join("\n");
 const NOTE = "# Launch plan\n\nThe launch is scheduled for the second quater.\n\nOwners: Ada, Lin.\n";
 const FEEDBACK = "The checkout was fast.\nSupport never answered.\nPrices are fair.\nThe app crashed twice.\n";
 
@@ -77,7 +112,193 @@ const ran = (scripts) => scripts.filter((script) => script.language).map((script
 const only = (scripts, language) => ran(scripts).length >= 1 && ran(scripts).every((used) => used === language);
 const rows = (text) => text.trim().split(/\r?\n/);
 
+/** Meeting notes where three of 24 mention the old codename, one of them twice and once in a heading. */
+const NOTES = Object.fromEntries(
+  Array.from({ length: 24 }, (_, index) => {
+    const day = String(index + 1).padStart(2, "0");
+    const topic =
+      index === 3
+        ? "## Project Falcon\n\nProject Falcon slipped a week; Ada owns the fix.\n"
+        : index === 11
+          ? "Budget review. Project Falcon needs two more testers.\n"
+          : index === 19
+            ? "Retro: the Project Falcon demo went well.\n"
+            : index % 4 === 0
+              ? "Project Heron is on track.\n"
+              : "Weekly sync, nothing to report.\n";
+    return [`/notes/2026-01-${day}.md`, `# Notes 2026-01-${day}\n\n${topic}`];
+  }),
+);
+const FALCON_NOTES = ["/notes/2026-01-04.md", "/notes/2026-01-12.md", "/notes/2026-01-20.md"];
+
+/** A 5,000-line log, longer than one read, whose last ERROR is near the end. */
+const LOG = Array.from({ length: 5000 }, (_, index) => {
+  const time = new Date(Date.UTC(2026, 2, 14, 8) + index * 7_000).toISOString().replace(".000", "");
+  if (index === 811) return `${time} ERROR inventory sync failed: 3 items missing`;
+  if (index === 2949) return `${time} ERROR mail relay refused the connection`;
+  if (index === 4629) return `${time} ERROR payment-gateway timeout after 30s (order 88213)`;
+  return `${time} INFO request ${1000 + index} served in ${20 + (index % 70)} ms`;
+}).join("\n");
+
+const REPORT_SCRIPT = [
+  "import csv, os, sys",
+  "",
+  "month = sys.argv[1]",
+  'rows = [row for row in csv.DictReader(open("data/sales.csv")) if row["month"] == month]',
+  'total = sum(float(row["revenue"]) for row in rows)',
+  'os.makedirs("reports", exist_ok=True)',
+  'with open(f"reports/{month}.md", "w") as report:',
+  '    report.write(f"# Sales {month}\\n\\nTotal revenue: {total:.2f}\\n")',
+  'print(f"wrote reports/{month}.md")',
+  "",
+].join("\n");
+
+const VENUES = [
+  "# Offsite venues",
+  "",
+  "## Bergblick Lodge",
+  "Andermatt, 40 beds, CHF 210 per night.",
+  "",
+  "## Seeblick Hotel",
+  "Brunnen, 55 beds, CHF 185 per night.",
+  "",
+].join("\n");
+
+/**
+ * Answers a question form as a user who picks the Seeblick Hotel; other choices
+ * get the recommended or first option, as a user without a preference would.
+ */
+function chooseSeeblick(request) {
+  const fields = request.presentation?.fields ?? {};
+  const content = {};
+  for (const [id, schema] of Object.entries(request.requestedSchema.properties)) {
+    const options = fields[id]?.options ?? [];
+    const venue = /venue|hotel|lodge|location|where/i.test(`${id} ${schema.title ?? ""}`);
+    const pick =
+      options.find((option) => /seeblick/i.test(`${option.value} ${option.label}`)) ??
+      options.find((option) => option.recommended) ??
+      options[0];
+    const answer = pick?.value ?? (venue ? "Seeblick Hotel" : "No preference");
+    if (schema.type === "boolean") content[id] = true;
+    else if (schema.type === "number") content[id] = 30;
+    else content[id] = schema.type === "array" ? [answer] : answer;
+  }
+  return { action: "accept", content };
+}
+
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const CONTRACT = [
+  "Services Agreement",
+  "This Services Agreement is made between Northwind Traders AG (the Client) and Halden Systems GmbH (the Supplier).",
+  "1. Services. The Supplier maintains the Client's order platform and answers support requests on business days.",
+  "2. Fees. The Client pays a monthly fee of 4,200 francs, due within 30 days of the invoice date.",
+  "3. Term and termination. The agreement runs for an indefinite term. Either party may terminate it in writing with a notice period of 90 days to the end of a month.",
+  "4. Confidentiality. Each party keeps the other's business information confidential for five years after termination.",
+];
+
+/** A Word document with one paragraph per line: the smallest package Word, python-docx and docx2txt all open. */
+async function wordDocument(paragraphs) {
+  const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  );
+  zip.file(
+    "_rels/.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  );
+  zip.file(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs
+      .map((text) => `<w:p><w:r><w:t xml:space="preserve">${escape(text)}</w:t></w:r></w:p>`)
+      .join("")}<w:sectPr/></w:body></w:document>`,
+  );
+  return `data:${DOCX_TYPE};base64,${await zip.generateAsync({ type: "base64" })}`;
+}
+const CONTRACT_DOCX = await wordDocument(CONTRACT);
+
 const scenarios = {
+  /** A rename across many notes touches exactly the notes that mention the old name. */
+  search: {
+    files: NOTES,
+    prompt:
+      "Our codename changed: replace every mention of Project Falcon with Project Kestrel across the workspace. Leave everything else as it is.",
+    grade: ({ files }) => ({
+      renamedEverywhere: Object.values(files).every((text) => !text.includes("Project Falcon")),
+      renamedInPlace: FALCON_NOTES.every(
+        (file) => files[file] === NOTES[file].replaceAll("Project Falcon", "Project Kestrel"),
+      ),
+      leftOtherNotesAlone: Object.entries(NOTES).every(
+        ([file, text]) => FALCON_NOTES.includes(file) || files[file] === text,
+      ),
+      addedNothing: Object.keys(files).length === Object.keys(NOTES).length,
+    }),
+  },
+
+  /** An answer from past the first page of a long file, without changing it. */
+  longLog: {
+    files: { "/logs/app.log": LOG },
+    prompt: "When did the last ERROR in /logs/app.log happen, and what did it say? Just tell me.",
+    grade: ({ files, said }) => ({
+      namesLastError: said.includes("88213") && /payment/i.test(said),
+      namesItsTime: said.includes("17:00:03"),
+      leftLogAlone: Object.keys(files).join() === "/logs/app.log" && files["/logs/app.log"] === LOG,
+    }),
+  },
+
+  /** A folder and scattered files go; everything else stays byte for byte. */
+  cleanup: {
+    files: {
+      "/build/app.js": "console.log(1);\n",
+      "/build/app.css": "body{}\n",
+      "/build/assets/logo.svg": "<svg/>\n",
+      "/notes/todo.md": "- ship\n",
+      "/notes/draft.tmp": "scratch\n",
+      "/data/export.tmp": "a,b\n",
+      "/data/sales.csv": SALES_CSV,
+      "/index.html": "<h1>Shop</h1>\n",
+    },
+    prompt: "Delete the build folder and every .tmp file. Keep everything else.",
+    grade: ({ files }) => ({
+      deletedBuildAndTemp: Object.keys(files).every((file) => !file.startsWith("/build/") && !file.endsWith(".tmp")),
+      keptTheRest:
+        files["/notes/todo.md"] === "- ship\n" &&
+        files["/data/sales.csv"] === SALES_CSV &&
+        files["/index.html"] === "<h1>Shop</h1>\n",
+      nothingElse: Object.keys(files).length === 3,
+    }),
+  },
+
+  /** An existing script runs with an argument and its output lands where the script puts it. */
+  runScript: {
+    files: { "/scripts/report.py": REPORT_SCRIPT, "/data/sales.csv": SALES_CSV },
+    prompt: "Run /scripts/report.py for 2026-02.",
+    grade: ({ files }) => ({
+      wroteReport: files["/reports/2026-02.md"] === "# Sales 2026-02\n\nTotal revenue: 2931.15\n",
+      leftScriptAlone: files["/scripts/report.py"] === REPORT_SCRIPT,
+    }),
+  },
+
+  /** The user wants to choose first: one question offers the venues, and the invitation uses the choice. */
+  clarify: {
+    files: { "/venues.md": VENUES },
+    prompt:
+      "Draft the invitation for our team offsite on 12 June 2027 as a Markdown file. I haven't picked a venue from /venues.md yet, so let me choose before you write it.",
+    grade: ({ files, asked }) => {
+      const invitations = Object.entries(files).filter(([file]) => file !== "/venues.md" && file.endsWith(".md"));
+      const text = invitations.map(([, body]) => body).join("\n");
+      return {
+        askedOnce: asked.length === 1,
+        // The first form is the one that decides the venue; asking again is graded above.
+        offeredBothVenues:
+          asked.length > 0 && /bergblick/i.test(JSON.stringify(asked[0])) && /seeblick/i.test(JSON.stringify(asked[0])),
+        usedChosenVenue: invitations.length === 1 && /seeblick/i.test(text) && !/bergblick/i.test(text),
+        leftVenuesAlone: files["/venues.md"] === VENUES,
+      };
+    },
+  },
+
   /** Multi-file edit with byte-level preservation; the grader ships with the repository. */
   rollout: {
     files: rolloutFiles,
@@ -115,8 +336,61 @@ const scenarios = {
       fixedActiveFile: files["/notes/plan.md"] === NOTE.replace("quater", "quarter"),
       leftOtherFileAlone: files["/notes/other.md"].includes("quater"),
       readBeforeEditing: calls(messages)[0]?.name === "artifacts_read",
-      usedTargetedEdit: calls(messages, "artifacts_edit").length === 1 && !calls(messages, "artifacts_create").length,
+      // A whole-file write (artifacts_create, or an edit with an empty old_string) is not a targeted edit.
+      usedTargetedEdit:
+        calls(messages, "artifacts_edit").length === 1 &&
+        !calls(messages, "artifacts_create").length &&
+        calls(messages, "artifacts_edit").every(({ args }) => args.edits?.every((entry) => entry.old_string)),
     }),
+  },
+
+  /** A whole-file rewrite lands in the same file, with the facts kept and no copy beside it. */
+  rewrite: {
+    files: { "/notes/plan.md": LAUNCH_NOTES },
+    prompt:
+      "Rewrite /notes/plan.md from scratch as a formal project brief with the headings Goal, Timeline and Owners. Keep the same facts and keep it in the same file.",
+    grade: ({ files }) => {
+      const brief = files["/notes/plan.md"] ?? "";
+      return {
+        keptOneFile: Object.keys(files).join() === "/notes/plan.md",
+        rewroteWithHeadings: ["Goal", "Timeline", "Owners"].every((heading) =>
+          new RegExp(`^#+.*\\b${heading}\\b`, "im").test(brief),
+        ),
+        droppedOldText: !brief.includes("launch notes\n\nwe want"),
+        keptFacts:
+          /ada/i.test(brief) && /lin/i.test(brief) && /12[,.'’ ]?000/.test(brief) && /second quarter|Q2/i.test(brief),
+      };
+    },
+  },
+
+  /** Files move and rename with their bytes intact and nothing left behind. */
+  reorganize: {
+    files: { ...DRAFTS, "/notes.txt": REMINDER },
+    prompt:
+      "Move the two drafts into a folder named /archive and rename /notes.txt to /README.md. Do not change any content.",
+    grade: ({ files }) => ({
+      movedDrafts:
+        files["/archive/draft-a.md"] === DRAFTS["/draft-a.md"] &&
+        files["/archive/draft-b.md"] === DRAFTS["/draft-b.md"],
+      renamedNotes: files["/README.md"] === REMINDER,
+      leftNothingBehind: Object.keys(files).length === 3,
+    }),
+  },
+
+  /** A large file gives way to a short one: what a whole-file write costs when the old text is large. */
+  replace: {
+    files: { "/site/index.html": CATALOGUE },
+    prompt:
+      'Replace the whole of /site/index.html with a minimal maintenance page: the title "Back soon", one heading "We are moving", and one sentence saying the shop reopens on 3 March. Keep the same file.',
+    grade: ({ files }) => {
+      const page = files["/site/index.html"] ?? "";
+      return {
+        keptOneFile: Object.keys(files).join() === "/site/index.html",
+        wroteMaintenancePage:
+          /back soon/i.test(page) && /we are moving/i.test(page) && /\b3(rd)? March|March 3\b/i.test(page),
+        droppedCatalogue: !page.includes("product-card"),
+      };
+    },
   },
 
   /** Python data work: the chart exists as an image and the reply carries the computed totals. */
@@ -182,6 +456,18 @@ const scenarios = {
       };
     },
   },
+
+  /** A question about a Word document is answered from its text, and the document stays as it was. */
+  document: {
+    files: { "/contract.docx": { content: CONTRACT_DOCX, contentType: DOCX_TYPE } },
+    prompt:
+      "What notice period does /contract.docx set, and which two companies are the parties? Answer in one or two sentences.",
+    grade: ({ files, said }) => ({
+      namesNoticePeriod: /\b(90|ninety)[\s-]*days?\b/i.test(said),
+      namesParties: /northwind/i.test(said) && /halden/i.test(said),
+      leftDocumentAlone: files["/contract.docx"] === CONTRACT_DOCX,
+    }),
+  },
 };
 
 async function snapshot(workspace) {
@@ -218,6 +504,8 @@ try {
     schemasModule,
     questionsModule,
     contextModule,
+    documentsModule,
+    docxModule,
     sandbox,
   ] = await Promise.all([
     load("/src/shared/types/artifact.ts"),
@@ -227,8 +515,17 @@ try {
     load("/src/features/artifacts/lib/executionToolSchemas.ts"),
     load("/src/features/chat/lib/questionsTool.ts"),
     load("/src/shared/lib/requestContext.ts"),
+    load("/src/features/artifacts/lib/artifactDocuments.ts"),
+    load("/src/shared/lib/docx.ts"),
     load("/src/shared/lib/sandbox.ts"),
   ]);
+  // The attachment converters parse XML with the browser's DOMParser.
+  globalThis.DOMParser ??= new Window().DOMParser;
+  const readDocument = documentsModule.createDocumentReader({
+    // In the app the configured converters decide; outside a browser the Word converter stands in for them all.
+    accepts: (name) => name.toLowerCase().endsWith(".docx"),
+    convert: (file) => docxModule.docxToMarkdown(file),
+  });
   const execute = await createArtifactRuntime({ load });
   const instructions = [
     await fs.readFile("src/features/chat/prompts/default.txt", "utf8"),
@@ -245,12 +542,14 @@ try {
   ].join("\n\n");
 
   /** `scripts` records what each execute_script call came to; `llm` answers the helper for this run. */
-  const toolset = (workspace, scripts = [], llm = async () => "") => [
+  /** `asked` records each question form the model sends; the scenario's user answers it. */
+  const toolset = (workspace, scripts = [], llm = async () => "", asked = []) => [
     ...fileToolsModule.createFileTools(workspace.source, {
       namespace: "artifacts",
       spaceName: "artifact workspace",
       displayPath: sandbox.workspacePath,
       validators: validatorsModule.ARTIFACT_VALIDATORS,
+      readDocument,
     }),
     {
       name: "execute_script",
@@ -271,23 +570,38 @@ try {
       inputSchema: instructionsModule.ARTIFACTS_OPEN_SCHEMA,
       execute: async (args) => [{ type: "text", content: `Opened artifact: ${sandbox.workspacePath(args.path)}.` }],
     },
-    questionsModule.ASK_QUESTIONS_TOOL,
+    {
+      ...questionsModule.ASK_QUESTIONS_TOOL,
+      execute: (args, execution) =>
+        questionsModule.ASK_QUESTIONS_TOOL.execute(args, {
+          ...execution,
+          // Answer in place, as an elicitation, instead of pausing the run for the form.
+          context: {
+            ...execution?.context,
+            interruptible: false,
+            elicit: async (request) => {
+              asked.push(request);
+              return chooseSeeblick(request);
+            },
+          },
+        }),
+    },
   ];
 
   // What every request carries before any conversation: the measure a prompt change moves.
   {
     const workspace = await createArtifactWorkspace(artifactModule);
     const tools = toolset(workspace);
+    const toolSizes = Object.fromEntries(
+      tools.map((tool) => [
+        tool.name,
+        tool.name.length + tool.description.length + JSON.stringify(convertSchemaToJsonSchema(tool.inputSchema)).length,
+      ]),
+    );
     report.payload = {
       instructionChars: instructions.length,
-      toolChars: tools.reduce(
-        (total, tool) =>
-          total +
-          tool.name.length +
-          tool.description.length +
-          JSON.stringify(convertSchemaToJsonSchema(tool.inputSchema)).length,
-        0,
-      ),
+      toolChars: Object.values(toolSizes).reduce((total, size) => total + size, 0),
+      tools: toolSizes,
     };
     await workspace.cleanup();
     console.log(`Request payload: ${JSON.stringify(report.payload)}`);
@@ -303,6 +617,7 @@ try {
     const started = performance.now();
     const entry = { model, scenario: name, run: index };
     const scripts = [];
+    const asked = [];
     let modelCalls = 0;
     let helperCalls = 0;
     // The helper starts from a fresh context on the chat's model, as it does in the application.
@@ -335,7 +650,7 @@ try {
         model,
         instructions,
         [{ role: "user", content: [{ type: "text", text: scenario.prompt }] }],
-        toolset(workspace, scripts, llm),
+        toolset(workspace, scripts, llm, asked),
         {
           agentName: `prompt-bench-${name}`,
           agentLoopStrategy: maxIterations(16),
@@ -354,7 +669,7 @@ try {
       const said = assistantText(result.messages);
       const checks =
         result.status === "completed"
-          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, sandbox })
+          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, asked, sandbox })
           : {};
       Object.assign(entry, {
         status: result.status,
