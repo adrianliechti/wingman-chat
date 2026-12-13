@@ -583,16 +583,16 @@ try {
   {
     const workspace = await createArtifactWorkspace(artifactModule);
     const tools = toolset(workspace);
+    const toolSizes = Object.fromEntries(
+      tools.map((tool) => [
+        tool.name,
+        tool.name.length + tool.description.length + JSON.stringify(convertSchemaToJsonSchema(tool.inputSchema)).length,
+      ]),
+    );
     report.payload = {
       instructionChars: instructions.length,
-      toolChars: tools.reduce(
-        (total, tool) =>
-          total +
-          tool.name.length +
-          tool.description.length +
-          JSON.stringify(convertSchemaToJsonSchema(tool.inputSchema)).length,
-        0,
-      ),
+      toolChars: Object.values(toolSizes).reduce((total, size) => total + size, 0),
+      tools: toolSizes,
     };
     await workspace.cleanup();
     console.log(`Request payload: ${JSON.stringify(report.payload)}`);
