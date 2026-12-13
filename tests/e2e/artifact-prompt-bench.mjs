@@ -47,6 +47,11 @@ const SALES_CSV = [
   "West,2026-01,760.00,7",
   "West,2026-02,640.40,6",
 ].join("\n");
+const LAUNCH_NOTES =
+  "launch notes\n\nwe want to ship the new billing page in the second quarter. ada builds it, lin tests it.\n" +
+  "budget is 12000. we tell customers by email two weeks before.\n";
+const DRAFTS = { "/draft-a.md": "# Draft A\n\nAlpha.\n", "/draft-b.md": "# Draft B\n\nBeta.\n" };
+const REMINDER = "Remember the milk.\n";
 const NOTE = "# Launch plan\n\nThe launch is scheduled for the second quater.\n\nOwners: Ada, Lin.\n";
 const FEEDBACK = "The checkout was fast.\nSupport never answered.\nPrices are fair.\nThe app crashed twice.\n";
 
@@ -116,6 +121,39 @@ const scenarios = {
       leftOtherFileAlone: files["/notes/other.md"].includes("quater"),
       readBeforeEditing: calls(messages)[0]?.name === "artifacts_read",
       usedTargetedEdit: calls(messages, "artifacts_edit").length === 1 && !calls(messages, "artifacts_create").length,
+    }),
+  },
+
+  /** A whole-file rewrite lands in the same file, with the facts kept and no copy beside it. */
+  rewrite: {
+    files: { "/notes/plan.md": LAUNCH_NOTES },
+    prompt:
+      "Rewrite /notes/plan.md from scratch as a formal project brief with the headings Goal, Timeline and Owners. Keep the same facts and keep it in the same file.",
+    grade: ({ files }) => {
+      const brief = files["/notes/plan.md"] ?? "";
+      return {
+        keptOneFile: Object.keys(files).join() === "/notes/plan.md",
+        rewroteWithHeadings: ["Goal", "Timeline", "Owners"].every((heading) =>
+          new RegExp(`^#+.*\\b${heading}\\b`, "im").test(brief),
+        ),
+        droppedOldText: !brief.includes("launch notes\n\nwe want"),
+        keptFacts:
+          /ada/i.test(brief) && /lin/i.test(brief) && /12[,.'’ ]?000/.test(brief) && /second quarter|Q2/i.test(brief),
+      };
+    },
+  },
+
+  /** Files move and rename with their bytes intact and nothing left behind. */
+  reorganize: {
+    files: { ...DRAFTS, "/notes.txt": REMINDER },
+    prompt:
+      "Move the two drafts into a folder named /archive and rename /notes.txt to /README.md. Do not change any content.",
+    grade: ({ files }) => ({
+      movedDrafts:
+        files["/archive/draft-a.md"] === DRAFTS["/draft-a.md"] &&
+        files["/archive/draft-b.md"] === DRAFTS["/draft-b.md"],
+      renamedNotes: files["/README.md"] === REMINDER,
+      leftNothingBehind: Object.keys(files).length === 3,
     }),
   },
 
