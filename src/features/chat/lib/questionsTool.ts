@@ -58,10 +58,8 @@ export const questionsInputSchema = z
       if (ids.has(q.id)) issue(`Duplicate question id: ${q.id}.`);
       ids.add(q.id);
       const choice = q.type === "select" || q.type === "multi_select";
-      if (choice && !q.options?.length)
-        issue(`Question ${q.id} is a ${q.type} question: add its options, or make it a text question.`);
-      if (!choice && (q.options !== undefined || q.allow_other !== undefined))
-        issue(`Question ${q.id} is a ${q.type} question: only select and multi_select take options or allow_other.`);
+      if (!choice && q.options?.length)
+        issue(`Question ${q.id} is a ${q.type} question: only select and multi_select take options.`);
       if (q.options && new Set(q.options.map(optionValue)).size !== q.options.length)
         issue("Use unique option labels or values.");
       if (q.type === "select" && (q.options?.filter((option) => option.recommended).length ?? 0) > 1)
@@ -84,7 +82,9 @@ export function questionRequest(input: QuestionsInput): FormElicitation {
     const allowOther = q.allow_other !== false;
     const choices = q.options?.map((option) => ({ ...option, value: optionValue(option) }));
     const options = choices?.map((option) => ({ const: option.value, title: option.label })) ?? [];
-    switch (q.type) {
+    // A choice without options is still answerable in writing; rejecting it sent models into retry loops.
+    const type = (q.type === "select" || q.type === "multi_select") && !options.length ? "text" : q.type;
+    switch (type) {
       case "boolean":
         properties[q.id] = { ...common, type: "boolean" };
         break;

@@ -8,8 +8,7 @@ import type { ToolContext } from "@/shared/types/chat";
 
 describe("structured question validation", () => {
   it.each([
-    [{ id: "format", label: "Which format?", type: "select" }],
-    [{ id: "format", label: "Which formats?", type: "multi_select", options: [] }],
+    [{ id: "format", label: "Which format?", type: "text", options: [{ label: "Brief" }] }],
     [
       {
         id: "format",
@@ -39,6 +38,28 @@ describe("structured question validation", () => {
     expect(elicit).not.toHaveBeenCalled();
     expect(setError).toHaveBeenCalledWith(expect.objectContaining({ code: "QUESTIONS_ERROR" }));
     expect(result).toEqual([{ type: "text", content: expect.stringContaining('"success":false') }]);
+  });
+});
+
+describe("choice questions without options", () => {
+  it.each([
+    { id: "venue", label: "Which venue?", type: "select" },
+    { id: "venue", label: "Which venues?", type: "multi_select", options: [] },
+  ])("are asked as free text instead of failing: %j", (question) => {
+    const request = questionRequest(questionsInputSchema.parse({ questions: [question] }));
+    expect(request.requestedSchema?.properties.venue).toEqual({ title: question.label, type: "string" });
+    expect(request.presentation?.fields.venue).toBeUndefined();
+  });
+
+  it("ignore allow_other on free-entry questions", () => {
+    const parsed = questionsInputSchema.safeParse({
+      questions: [{ id: "size", label: "How many people?", type: "number", allow_other: true }],
+    });
+    expect(parsed.success).toBe(true);
+    expect(questionRequest(parsed.data!).requestedSchema?.properties.size).toEqual({
+      title: "How many people?",
+      type: "number",
+    });
   });
 });
 
