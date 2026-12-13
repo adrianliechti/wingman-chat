@@ -7,7 +7,8 @@
  * artifact paths, changes committed only when the run succeeds.
  *
  * JavaScript uses the production VFS with a small console and process shim.
- * Helpers other than llm are not provided.
+ * Helpers other than llm and the script tools (tools.list/tools.call, the Bash
+ * tools command) are not provided.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -25,23 +26,35 @@ if "matplotlib.pyplot" in sys.modules:
     sys.modules["matplotlib.pyplot"].close("all")
 `;
 
+/** A script with no callable tools, as an editor Run has. */
+const NO_TOOLS = {
+  list: async () => [],
+  call: async (name) => {
+    throw new Error(`Tool "${name}" is unavailable to this script. Use tools.list() for available tools.`);
+  },
+};
+
 /**
  * @param load Loads an application module, such as the harness's Vite SSR loader.
- * @returns execute(args, workspace, llm), where llm answers the helper: (prompt, system) => text.
+ * @returns execute(args, workspace, llm, tools), where llm answers the helper: (prompt, system) => text,
+ *   and tools is the application's script toolbox ({ list, call }) for this call.
  */
 export async function createArtifactRuntime({ load }) {
-  const [bash, hints, languages, traceback, protocol, sandbox, runtime, pyFiles, jsFiles, limits] = await Promise.all([
-    load("/src/features/tools/lib/bashRuntime.ts"),
-    load("/src/features/tools/lib/executionHints.ts"),
-    load("/src/features/tools/lib/scriptLanguage.ts"),
-    load("/src/features/tools/lib/pythonTraceback.ts"),
-    load("/src/features/tools/lib/interpreterProtocol.ts"),
-    load("/src/shared/lib/sandbox.ts"),
-    load("/src/features/tools/lib/runtimeFiles.ts"),
-    load("/src/features/tools/lib/pythonFiles.ts"),
-    load("/src/features/tools/lib/javascriptFiles.ts"),
-    load("/src/features/tools/lib/executionLimits.ts"),
-  ]);
+  const [bash, hints, languages, traceback, protocol, sandbox, runtime, pyFiles, jsFiles, limits, bashCommands] =
+    await Promise.all([
+      load("/src/features/tools/lib/bashRuntime.ts"),
+      load("/src/features/tools/lib/executionHints.ts"),
+      load("/src/features/tools/lib/scriptLanguage.ts"),
+      load("/src/features/tools/lib/pythonTraceback.ts"),
+      load("/src/features/tools/lib/interpreterProtocol.ts"),
+      load("/src/shared/lib/sandbox.ts"),
+      load("/src/features/tools/lib/runtimeFiles.ts"),
+      load("/src/features/tools/lib/pythonFiles.ts"),
+      load("/src/features/tools/lib/javascriptFiles.ts"),
+      load("/src/features/tools/lib/executionLimits.ts"),
+      load("/src/features/tools/lib/bashCommands.ts"),
+    ]);
+  const toolsShim = await fs.readFile("src/features/tools/lib/toolsShim.py", "utf8");
   const defaults = limits.DEFAULT_CODE_EXECUTION_LIMITS;
 
   let python;
@@ -81,7 +94,13 @@ export async function createArtifactRuntime({ load }) {
       }
       await pyodide.loadPackagesFromImports(code, { messageCallback: () => {}, errorCallback: () => {} });
       globals.set("_bench_llm", request.llm);
+      // The same bridges the interpreter worker installs for the tools shim.
+      globals.set("_wingman_list_tools", async () => JSON.stringify(await request.tools.list()));
+      globals.set("_wingman_call_tool", async (name, args) =>
+        JSON.stringify(await request.tools.call(name, JSON.parse(args))),
+      );
       pyodide.runPython(PYTHON_HELPERS, { globals });
+      pyodide.runPython(toolsShim, { globals });
       const argv = [request.path ? sandbox.workspacePath(request.path) : "", ...(request.args ?? [])];
       pyodide.runPython(`import sys; sys.argv = ${JSON.stringify(argv)}`, { globals });
       if (request.path) globals.set("__file__", sandbox.workspacePath(request.path));
@@ -115,6 +134,7 @@ export async function createArtifactRuntime({ load }) {
         "vfs",
         "console",
         "llm",
+        "tools",
         "process",
         "__filename",
         "__dirname",
@@ -123,6 +143,7 @@ export async function createArtifactRuntime({ load }) {
         files.vfs,
         { log: print, info: print, warn: print, error: print },
         (prompt, options) => request.llm(String(prompt), options?.system ?? ""),
+        request.tools,
         process,
         filename,
         path.posix.dirname(filename),
@@ -134,14 +155,26 @@ export async function createArtifactRuntime({ load }) {
     }
   }
 
-  const runners = { python: runPython, javascript: runJavaScript, bash: (request) => bash.runBash(request) };
+  const runBash = (request) =>
+    bash.runBash(
+      request,
+      undefined,
+      bashCommands.createBashCommands({
+        llm: (prompt, options) => request.llm(prompt, options?.system ?? ""),
+        tools: request.tools,
+        ocr: async () => {
+          throw new Error("ocr is not available in the benchmark");
+        },
+      }),
+    );
+  const runners = { python: runPython, javascript: runJavaScript, bash: runBash };
 
   /**
    * Mirrors the application's workspace transaction. `outcome` is "rejected"
    * when the call never selected a script, "failed" when the script stopped
    * with an error, and "ok" when its changes were committed.
    */
-  return async function execute(args, workspace, llm) {
+  return async function execute(args, workspace, llm, tools = NO_TOOLS) {
     const inline = typeof args.code === "string" ? args.code : "";
     const hasCode = inline.trim().length > 0;
     const scriptPath = hasCode || typeof args.path !== "string" ? undefined : sandbox.normalizeArtifactPath(args.path);
@@ -169,7 +202,7 @@ export async function createArtifactRuntime({ load }) {
     }
 
     const scriptArgs = Array.isArray(args.args) ? args.args.map(String) : undefined;
-    const result = await runners[language]({ code, path: scriptPath, args: scriptArgs, files, llm });
+    const result = await runners[language]({ code, path: scriptPath, args: scriptArgs, files, llm, tools });
     if (!result.success) {
       const error = hints.withExecutionHints(result.error || "Unknown error", { language, files: Object.keys(files) });
       const output = (result.output ?? "").trim();

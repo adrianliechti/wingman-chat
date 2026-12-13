@@ -21,6 +21,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { z } from "zod";
 import { createArtifactRuntime } from "./artifact-runtime.mjs";
 import { createArtifactWorkspace } from "./artifact-workspace.mjs";
 import { evaluateFiles, initialFiles as rolloutFiles, task as rolloutTask } from "./file-edit-scenario.mjs";
@@ -218,7 +219,97 @@ async function wordDocument(paragraphs) {
 }
 const CONTRACT_DOCX = await wordDocument(CONTRACT);
 
+/** Open issues per owner in the stub tracker: distinct counts, so the order is unambiguous. */
+const OPEN_BY_OWNER = [
+  ["amara", 31],
+  ["bastian", 27],
+  ["chen", 25],
+  ["dalia", 24],
+  ["emil", 22],
+  ["farah", 19],
+  ["gustav", 15],
+  ["hana", 10],
+];
+
+/** 173 open and 56 closed issues, owners interleaved the same way on every run. */
+const ISSUES = (() => {
+  const states = [
+    ...OPEN_BY_OWNER.flatMap(([owner, count]) => Array.from({ length: count }, () => ["open", owner])),
+    ...OPEN_BY_OWNER.flatMap(([owner], index) => Array.from({ length: 4 + (index % 4) * 2 }, () => ["closed", owner])),
+  ];
+  let seed = 7;
+  for (let index = states.length - 1; index > 0; index--) {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    const other = seed % (index + 1);
+    [states[index], states[other]] = [states[other], states[index]];
+  }
+  const topics = ["Checkout", "Search", "Login", "Invoices", "Exports", "Mobile app", "Notifications", "Reports"];
+  const problems = ["times out", "shows stale data", "fails for long names", "is slow on Mondays", "loses filters"];
+  return states.map(([state, owner], index) => ({
+    id: 4100 + index,
+    title: `${topics[index % topics.length]} ${problems[index % problems.length]}`,
+    state,
+    owner,
+    labels: index % 3 ? ["bug"] : ["bug", "customer"],
+    updated: new Date(Date.UTC(2026, 10, 1) + index * 3_600_000).toISOString().slice(0, 10),
+  }));
+})();
+
+/**
+ * A tracker search tool shaped like an MCP tool: the model can call it, and so
+ * can scripts through tools.call. `log` records each call and who made it.
+ */
+function trackerTool(name, log) {
+  const search = ({ state = "open", page = 1 } = {}) => {
+    const matching = ISSUES.filter((issue) => state === "all" || issue.state === state);
+    const issues = matching.slice((page - 1) * 25, page * 25);
+    return { issues, page, total: matching.length, next_page: page * 25 < matching.length ? page + 1 : null };
+  };
+  return {
+    name,
+    title: "Search issues",
+    description:
+      "Search the team's issue tracker. Returns at most 25 issues per page as JSON; next_page is set while more remain.",
+    inputSchema: z.object({
+      state: z.enum(["open", "closed", "all"]).describe("Issue state; default open.").optional(),
+      page: z.number().int().min(1).describe("1-based page; default 1.").optional(),
+    }),
+    script: {
+      execute: async (args) => {
+        log.push({ via: "script", ...args });
+        return search(args);
+      },
+    },
+    execute: async (args) => {
+      log.push({ via: "model", ...args });
+      return [{ type: "text", content: JSON.stringify(search(args)) }];
+    },
+  };
+}
+
 const scenarios = {
+  /** Code mode: a script pages through an MCP tool and keeps the issues out of the conversation. */
+  tracker: {
+    files: {},
+    tools: (log, toolName) => [trackerTool(toolName("tracker", "search_issues"), log)],
+    prompt:
+      "Using the issue tracker, count the open issues per owner and save the counts to /reports/open-by-owner.csv with the columns owner,count, largest first. Then tell me who has the most open issues.",
+    grade: ({ files, said, toolLog }) => {
+      const lines = rows(files["/reports/open-by-owner.csv"] ?? "");
+      return {
+        savedCounts:
+          lines[0]?.replace(/\s/g, "").toLowerCase() === "owner,count" &&
+          lines.slice(1).join("\n").replace(/[ "]/g, "").toLowerCase() ===
+            OPEN_BY_OWNER.map(([owner, count]) => `${owner},${count}`).join("\n"),
+        namedTopOwner: /amara/i.test(said) && said.includes("31"),
+        // A look or two at the format directly; every page then comes through a script.
+        pagedInScript:
+          toolLog.filter((call) => call.via === "model").length <= 2 &&
+          toolLog.filter((call) => call.via === "script").length >= 7,
+      };
+    },
+  },
+
   /** A rename across many notes touches exactly the notes that mention the old name. */
   search: {
     files: NOTES,
@@ -507,6 +598,8 @@ try {
     documentsModule,
     docxModule,
     sandbox,
+    scriptToolsModule,
+    mcpNamesModule,
   ] = await Promise.all([
     load("/src/shared/types/artifact.ts"),
     load("/src/shared/lib/file-tools.ts"),
@@ -518,6 +611,8 @@ try {
     load("/src/features/artifacts/lib/artifactDocuments.ts"),
     load("/src/shared/lib/docx.ts"),
     load("/src/shared/lib/sandbox.ts"),
+    load("/src/features/tools/lib/scriptTools.ts"),
+    load("/src/features/settings/lib/mcpToolNames.ts"),
   ]);
   // The attachment converters parse XML with the browser's DOMParser.
   globalThis.DOMParser ??= new Window().DOMParser;
@@ -543,50 +638,58 @@ try {
 
   /** `scripts` records what each execute_script call came to; `llm` answers the helper for this run. */
   /** `asked` records each question form the model sends; the scenario's user answers it. */
-  const toolset = (workspace, scripts = [], llm = async () => "", asked = []) => [
-    ...fileToolsModule.createFileTools(workspace.source, {
-      namespace: "artifacts",
-      spaceName: "artifact workspace",
-      displayPath: sandbox.workspacePath,
-      validators: validatorsModule.ARTIFACT_VALIDATORS,
-      readDocument,
-    }),
-    {
-      name: "execute_script",
-      description: instructionsModule.EXECUTE_SCRIPT_DESCRIPTION,
-      inputSchema: schemasModule.SCRIPT_EXECUTION_SCHEMA,
-      execute: async (args, execution) => {
-        const result = await execute(args, workspace, llm);
-        scripts.push({ outcome: result.outcome, language: result.language });
-        if (result.outcome !== "ok") {
-          execution?.context?.setError?.({ code: "EXECUTION_ERROR", message: result.text });
-        }
-        return [{ type: "text", content: result.text }];
+  /** `extra` are the scenario's own tools, such as an MCP server's; scripts can call them too. */
+  const toolset = (workspace, scripts = [], llm = async () => "", asked = [], extra = []) => {
+    const tools = [
+      ...fileToolsModule.createFileTools(workspace.source, {
+        namespace: "artifacts",
+        spaceName: "artifact workspace",
+        displayPath: sandbox.workspacePath,
+        validators: validatorsModule.ARTIFACT_VALIDATORS,
+        readDocument,
+      }),
+      {
+        name: "execute_script",
+        description: instructionsModule.EXECUTE_SCRIPT_DESCRIPTION,
+        inputSchema: schemasModule.SCRIPT_EXECUTION_SCHEMA,
+        execute: async (args, execution) => {
+          // As in the application, the script toolbox is built from the caller's tool catalog.
+          const signal = execution?.abortSignal ?? execution?.context?.signal ?? new AbortController().signal;
+          const toolbox = scriptToolsModule.createScriptToolbox({ ...execution?.context, scriptTools: tools }, signal);
+          const result = await execute(args, workspace, llm, toolbox);
+          scripts.push({ outcome: result.outcome, language: result.language });
+          if (result.outcome !== "ok") {
+            execution?.context?.setError?.({ code: "EXECUTION_ERROR", message: result.text });
+          }
+          return [{ type: "text", content: result.text }];
+        },
       },
-    },
-    {
-      name: "artifacts_open",
-      description: instructionsModule.ARTIFACTS_OPEN_DESCRIPTION,
-      inputSchema: instructionsModule.ARTIFACTS_OPEN_SCHEMA,
-      execute: async (args) => [{ type: "text", content: `Opened artifact: ${sandbox.workspacePath(args.path)}.` }],
-    },
-    {
-      ...questionsModule.ASK_QUESTIONS_TOOL,
-      execute: (args, execution) =>
-        questionsModule.ASK_QUESTIONS_TOOL.execute(args, {
-          ...execution,
-          // Answer in place, as an elicitation, instead of pausing the run for the form.
-          context: {
-            ...execution?.context,
-            interruptible: false,
-            elicit: async (request) => {
-              asked.push(request);
-              return chooseSeeblick(request);
+      {
+        name: "artifacts_open",
+        description: instructionsModule.ARTIFACTS_OPEN_DESCRIPTION,
+        inputSchema: instructionsModule.ARTIFACTS_OPEN_SCHEMA,
+        execute: async (args) => [{ type: "text", content: `Opened artifact: ${sandbox.workspacePath(args.path)}.` }],
+      },
+      {
+        ...questionsModule.ASK_QUESTIONS_TOOL,
+        execute: (args, execution) =>
+          questionsModule.ASK_QUESTIONS_TOOL.execute(args, {
+            ...execution,
+            // Answer in place, as an elicitation, instead of pausing the run for the form.
+            context: {
+              ...execution?.context,
+              interruptible: false,
+              elicit: async (request) => {
+                asked.push(request);
+                return chooseSeeblick(request);
+              },
             },
-          },
-        }),
-    },
-  ];
+          }),
+      },
+      ...extra,
+    ];
+    return tools;
+  };
 
   // What every request carries before any conversation: the measure a prompt change moves.
   {
@@ -618,6 +721,8 @@ try {
     const entry = { model, scenario: name, run: index };
     const scripts = [];
     const asked = [];
+    const toolLog = [];
+    const extra = scenario.tools?.(toolLog, mcpNamesModule.mcpToolName) ?? [];
     let modelCalls = 0;
     let helperCalls = 0;
     // The helper starts from a fresh context on the chat's model, as it does in the application.
@@ -650,7 +755,7 @@ try {
         model,
         instructions,
         [{ role: "user", content: [{ type: "text", text: scenario.prompt }] }],
-        toolset(workspace, scripts, llm, asked),
+        toolset(workspace, scripts, llm, asked, extra),
         {
           agentName: `prompt-bench-${name}`,
           agentLoopStrategy: maxIterations(16),
@@ -669,7 +774,7 @@ try {
       const said = assistantText(result.messages);
       const checks =
         result.status === "completed"
-          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, asked, sandbox })
+          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, asked, sandbox, toolLog })
           : {};
       Object.assign(entry, {
         status: result.status,
@@ -684,7 +789,7 @@ try {
       });
       await fs.writeFile(
         path.join(outputDir, `${model}-${name}-${index}.json`),
-        JSON.stringify({ entry, files, messages: result.messages }, null, 2),
+        JSON.stringify({ entry, files, messages: result.messages, ...(scenario.tools && { toolLog }) }, null, 2),
       );
     } catch (error) {
       Object.assign(entry, { status: "threw", error: String(error), passed: false, modelCalls, checks: {} });
