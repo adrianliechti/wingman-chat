@@ -1,4 +1,4 @@
-import { normalizeArtifactPath, SANDBOX_HOME } from "@/shared/lib/sandbox";
+import { normalizeArtifactPath, SANDBOX_HOME, SANDBOX_TMP, workspacePath } from "@/shared/lib/sandbox";
 import type { ScriptLanguage } from "./scriptLanguage";
 
 /**
@@ -71,9 +71,9 @@ function missingFileHint(rawPath: string, context: ExecutionHintContext): string
   const suggestions = suggestWorkspaceFiles(path, context.files);
   const parts: string[] = [`Could not open "${path}" from the sandbox.`];
   if (suggestions.length) {
-    parts.push(`Similar workspace files: ${suggestions.join(", ")}.`);
+    parts.push(`Similar workspace files: ${suggestions.map(workspacePath).join(", ")}.`);
   } else if (context.files.length) {
-    const listed = context.files.slice(0, MAX_LISTED_FILES).join(", ");
+    const listed = context.files.slice(0, MAX_LISTED_FILES).map(workspacePath).join(", ");
     const more = context.files.length > MAX_LISTED_FILES ? ` and ${context.files.length - MAX_LISTED_FILES} more` : "";
     parts.push(`Workspace files: ${listed}${more}.`);
   } else {
@@ -84,10 +84,11 @@ function missingFileHint(rawPath: string, context: ExecutionHintContext): string
     artifact &&
     artifact !== "/" &&
     path.startsWith("/") &&
+    !path.startsWith(`${SANDBOX_TMP}/`) &&
     path !== SANDBOX_HOME &&
     !path.startsWith(`${SANDBOX_HOME}/`)
   ) {
-    parts.push(`Artifacts are mounted under ${SANDBOX_HOME}/ (artifact ${artifact} is ${SANDBOX_HOME}${artifact}).`);
+    parts.push(`Use the workspace path ${workspacePath(artifact)}.`);
   }
   return parts.join(" ");
 }
@@ -205,7 +206,7 @@ const RULES: HintRule[] = [
     languages: ["javascript"],
     pattern:
       /ReferenceError: fs is not defined|fs\.(?:readFileSync|writeFileSync|promises) is not a function|Cannot read properties of undefined \(reading '(?:readFileSync|writeFileSync)'\)/,
-    hint: "Node fs is unavailable. Use vfs.read/readBytes/readJSON and vfs.write/writeBytes/writeJSON with artifact paths like /data.csv.",
+    hint: "Node fs is unavailable. Use vfs.read/readBytes/readJSON and vfs.write/writeBytes/writeJSON with workspace paths like data.csv.",
   },
   {
     languages: ["bash"],

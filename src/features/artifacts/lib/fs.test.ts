@@ -198,6 +198,37 @@ describe("coordinated artifact tools", () => {
 
   afterEach(() => setSkillResourceResolver("fs-test-skills", null));
 
+  it("returns reusable absolute workspace paths while storing artifact keys", async () => {
+    const fs = new FileSystemManager("workspace-paths");
+    const tools = new ArtifactReadWriteManager().createTools(() => fs, { namespace: "artifacts" });
+    const invoke = async (operation: string, args: Record<string, unknown>) => {
+      const tool = tools.find((item) => item.name === `artifacts_${operation}`)!;
+      const [part] = await tool.execute(args, { context: {}, emitCustomEvent() {} });
+      if (part.type !== "text") throw new Error("Expected file tool text");
+      return part.content;
+    };
+    const path = "/home/user/data/new.txt";
+    const created = JSON.parse(
+      await invoke("edit", { edits: [{ path: "data/new.txt", old_string: "", new_string: "hello" }] }),
+    );
+    expect(created).toMatchObject({ paths: [path], created: [path] });
+    expect(files.get("/data/new.txt")?.content).toBe("hello");
+    expect(await invoke("glob", { path: "/home/user", pattern: "/home/user/data/*.txt" })).toContain(path);
+    expect(await invoke("grep", { path: "/home/user/data", pattern: "hello" })).toBe(path);
+    expect(await invoke("read", { path })).toContain(`# ${path}`);
+    const edits = [{ path, old_string: "hello", new_string: "edited" }];
+    expect(JSON.parse(await invoke("edit", { edits })).paths).toEqual([path]);
+    expect(files.get("/data/new.txt")?.content).toBe("edited");
+    const archived = "/home/user/archive/new.txt";
+    const moved = JSON.parse(
+      await invoke("edit", { edits: [{ path, old_string: "", new_string: "", move_to: archived }] }),
+    );
+    expect(moved.moved).toEqual([{ from: path, to: archived }]);
+    expect(files.get("/archive/new.txt")?.content).toBe("edited");
+    expect(JSON.parse(await invoke("delete", { path: archived })).path).toBe(archived);
+    expect(files.has("/archive/new.txt")).toBe(false);
+  });
+
   it("notifies subscribers through other managers for the same chat and cleans up subscriptions", async () => {
     const viewer = new FileSystemManager("events");
     const writer = new FileSystemManager("events");

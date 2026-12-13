@@ -52,11 +52,11 @@ export function artifactInstructions(capabilities: ArtifactCapabilities): string
  */
 export const EXECUTE_SCRIPT_DESCRIPTION =
   "Run Python, JavaScript or Bash over the artifact workspace in a sandboxed Web Worker. Pass code with language, " +
-  "or the path of an artifact or selected-skill script. Python and Bash run in /home/user/, which holds the " +
-  "workspace: read artifact /data/in.csv as data/in.csv, not /data/in.csv. JavaScript uses artifact paths with vfs. " +
-  "There is no host shell, Node, DOM, package installation or network. Workspace changes commit when the run " +
-  "succeeds; external tool actions take effect when called. Code execution describes the runtimes, libraries, " +
-  "helpers and limits.";
+  "or the path of an artifact or selected-skill script. All runtimes start in /home/user/. " +
+  "Use data/in.csv or /home/user/data/in.csv for workspace files and /tmp/ for scratch files. " +
+  "JavaScript uses vfs. There is no host shell, Node, DOM, package " +
+  "installation or network. Workspace changes commit when the run succeeds; external tool actions take effect " +
+  "when called. Code execution describes the runtimes, libraries, helpers and limits.";
 
 /** Owns when to open the panel, so the rule disappears with the tool for sub-agents and scripts. */
 export const ARTIFACTS_OPEN_DESCRIPTION =
@@ -67,5 +67,5 @@ export const ARTIFACTS_OPEN_DESCRIPTION =
   "to the clickable file item.";
 
 export const ARTIFACTS_OPEN_SCHEMA = z.object({
-  path: z.string().min(1).describe("Saved file, such as /meeting-note.md."),
+  path: z.string().min(1).describe("Saved file, such as /home/user/meeting-note.md."),
 });

@@ -142,7 +142,7 @@ export function createSkillsProvider(entries: SkillEntry[], meta: SkillsProvider
   const instructions = [
     skillsPrompt,
     hasResources
-      ? "Selected skill files are available to execute_script under /skills/<skill-name>/ (Python and Bash: /home/user/skills/<skill-name>/; JavaScript: VFS paths). Run a compatible script with path and optional args instead of pasting its body; the interpreter is detected from its shebang or extension. Inline code requires language: python, javascript, or bash. Treat bundled resources as read-only; save outputs elsewhere in the workspace."
+      ? "Selected skill files are available to execute_script under /home/user/skills/<skill-name>/ in all runtimes. Run a compatible script with path and optional args instead of pasting its body; the interpreter is detected from its shebang or extension. Inline code requires language: python, javascript, or bash. Treat bundled resources as read-only; save outputs elsewhere in the workspace."
       : "",
   ]
     .filter(Boolean)
@@ -185,7 +185,7 @@ function displaySkillTool(
     name: tool.name,
     script: true,
     description: resource
-      ? "Read one bundled resource of an available skill, including scripts, references and assets. skill is the exact listed skill name; path is relative to its root, such as scripts/check.py, not the /skills/... interpreter mount path. Use paths returned by load_skill. Returns content and encoding (utf8 or base64). For editing personal library resources, read with list_skills({name, path}) instead."
+      ? "Read one bundled resource of an available skill, including scripts, references and assets. skill is the exact listed skill name; path is relative to its root, such as scripts/check.py, not the /home/user/skills/... interpreter mount path. Use paths returned by load_skill. Returns content and encoding (utf8 or base64). For editing personal library resources, read with list_skills({name, path}) instead."
       : tool.description,
     inputSchema: tool.inputSchema!,
     execute: async (args, execution) => {

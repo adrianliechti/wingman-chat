@@ -762,7 +762,7 @@ it("retains selected artifact line locations in the model request", async () => 
   const input = JSON.parse(fetchMock.mock.calls[0][1].body).input;
   expect(JSON.stringify(input)).toContain("lines 100-102");
   expect(input[0].content.map((part: { text: string }) => part.text).join("\n")).toBe(
-    "Edit the second occurrence\nSelected text in /notes.md (lines 100-102):\n```\nRepeated phrase\n```",
+    "Edit the second occurrence\nSelected text in /home/user/notes.md (lines 100-102):\n```\nRepeated phrase\n```",
   );
 });
 

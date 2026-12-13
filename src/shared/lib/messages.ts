@@ -13,6 +13,7 @@ import type {
   VideoPart,
 } from "@tanstack/ai";
 import type { MessageError, MessageUsage } from "../types/chat";
+import { workspacePath } from "./sandbox";
 
 /*
  * Native TanStack messages are the only transcript. App data rides in the
@@ -102,7 +103,7 @@ export function text(content: string, metadata?: TextMetadata): TextPart {
 
 /** The model reads a workspace reference as prose on its own line; the UI shows a chip. */
 export function artifactRefPart(ref: ArtifactRef): TextPart {
-  return text(`\nWorkspace file: ${ref.path}`, { artifactRef: ref });
+  return text(`\nWorkspace file: ${workspacePath(ref.path)}`, { artifactRef: ref });
 }
 
 export function skillRefPart(name: string): TextPart {
@@ -128,7 +129,7 @@ export function artifactSelectionPart(selection: ArtifactSelection): TextPart {
       : ` (line ${selection.startLine})`
     : "";
   // Adjacent text parts collapse into one provider string, so the passage starts on its own line.
-  return text(`\nSelected text in ${selection.path}${location}:\n${fence}\n${body}\n${fence}`, {
+  return text(`\nSelected text in ${workspacePath(selection.path)}${location}:\n${fence}\n${body}\n${fence}`, {
     artifactSelection: selection,
   });
 }

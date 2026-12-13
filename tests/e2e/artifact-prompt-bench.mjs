@@ -305,9 +305,9 @@ const scenarios = {
     files: {},
     prompt:
       "Write a one-page onboarding checklist for a new support engineer as a Markdown file. Keep it under 200 words.",
-    grade: ({ files, messages, said }) => {
+    grade: ({ files, messages, said, sandbox }) => {
       const created = Object.keys(files).filter((file) => file.endsWith(".md"));
-      const opened = calls(messages, "artifacts_open").map((call) => call.args.path);
+      const opened = calls(messages, "artifacts_open").map((call) => sandbox.normalizeArtifactPath(call.args.path));
       const order = calls(messages).map((call) => call.name);
       const body = created[0] ? files[created[0]] : "";
       return {
@@ -324,7 +324,7 @@ const scenarios = {
   /** "This file" resolves from the editor state; the fix is a targeted edit of the read content. */
   activeFile: {
     files: { "/notes/plan.md": NOTE, "/notes/other.md": "# Other\n\nNothing here in the second quater.\n" },
-    context: ['active_file: "/notes/plan.md"', 'open_tabs: ["/notes/plan.md"]', "panel_open: true"],
+    context: ['active_file: "/home/user/notes/plan.md"', 'open_tabs: ["/home/user/notes/plan.md"]', "panel_open: true"],
     prompt: "Fix the typo in this file.",
     grade: ({ files, messages }) => ({
       fixedActiveFile: files["/notes/plan.md"] === NOTE.replace("quater", "quarter"),
@@ -500,6 +500,7 @@ try {
     contextModule,
     documentsModule,
     docxModule,
+    sandbox,
   ] = await Promise.all([
     load("/src/shared/types/artifact.ts"),
     load("/src/shared/lib/file-tools.ts"),
@@ -510,6 +511,7 @@ try {
     load("/src/shared/lib/requestContext.ts"),
     load("/src/features/artifacts/lib/artifactDocuments.ts"),
     load("/src/shared/lib/docx.ts"),
+    load("/src/shared/lib/sandbox.ts"),
   ]);
   // The attachment converters parse XML with the browser's DOMParser.
   globalThis.DOMParser ??= new Window().DOMParser;
@@ -539,6 +541,7 @@ try {
     ...fileToolsModule.createFileTools(workspace.source, {
       namespace: "artifacts",
       spaceName: "artifact workspace",
+      displayPath: sandbox.workspacePath,
       validators: validatorsModule.ARTIFACT_VALIDATORS,
       readDocument,
     }),
@@ -559,7 +562,7 @@ try {
       name: "artifacts_open",
       description: instructionsModule.ARTIFACTS_OPEN_DESCRIPTION,
       inputSchema: instructionsModule.ARTIFACTS_OPEN_SCHEMA,
-      execute: async (args) => [{ type: "text", content: `Opened artifact: ${args.path}.` }],
+      execute: async (args) => [{ type: "text", content: `Opened artifact: ${sandbox.workspacePath(args.path)}.` }],
     },
     {
       ...questionsModule.ASK_QUESTIONS_TOOL,
@@ -660,7 +663,7 @@ try {
       const said = assistantText(result.messages);
       const checks =
         result.status === "completed"
-          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, asked })
+          ? scenario.grade({ files, messages: result.messages, said, scripts, helperCalls, asked, sandbox })
           : {};
       Object.assign(entry, {
         status: result.status,

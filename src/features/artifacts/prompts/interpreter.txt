@@ -3,7 +3,7 @@ execute_script runs Python for data, computation and documents; JavaScript for b
 
 Only workspace files persist between runs; import what each run needs. A successful run commits its file changes atomically; a failed run discards them. Read failure output and hints before retrying. Print concise results (32 KiB output cap), save large results as files, and pass data between runtimes through files.
 
-Python and Bash start in /home/user/, the workspace root: artifact /data/sales.csv is data/sales.csv there (or /home/user/data/sales.csv), in Bash redirects too; a bare /data/sales.csv does not exist. JavaScript uses artifact paths directly. File-backed helpers in all three runtimes accept workspace paths such as /data.csv and sandbox:/data.csv, and a helper's -o option accepts /result.txt. Repository files are not mounted. Selected skill resources are read-only under skills/<name>/; save outputs elsewhere. Reuse known paths; inspect unfamiliar data before transforming it and verify results against source data.
+All three runtimes start in /home/user/. Use the same paths for file tools, scripts, redirects and helpers, e.g. data/sales.csv or /home/user/data/sales.csv. Files under /tmp/ last for one run. Repository files are separate. Selected skill resources are read-only under skills/<name>/. Save outputs elsewhere in the workspace. Reuse known paths; inspect unfamiliar data before transforming it and verify results against source data.
 
 Scripts can page through MCP results, feed one tool's output into another, or print a small aggregate. In Python and JavaScript, `await tools.list()` gives callable names and schemas, and `await tools.call(name, {"query": "..."})` returns MCP structured content when available, a decoded JSON object when the fallback text encodes one, or the original text. Bash provides `tools list` and `tools call NAME '{"query":"..."}'` with JSON also accepted on stdin. Await each call: calls run in submission order and can pause for server-requested input. Rejections and MCP errors raise an exception or give the Bash command a nonzero status; completed external actions survive a later script failure. When a result defines `success`, check it before using the payload or calling a dependent tool. Call tools directly in chat for images, widgets, questions or delegation.
 
@@ -17,7 +17,7 @@ Python (3.14 on Pyodide, NumPy 2.x, pandas 3.x):
 JavaScript:
 - Web Worker: browser APIs, no DOM, Node, module imports or remote network. Globals: arrow, mediabunny, echarts, jsPDF, Buffer and a minimal process shim.
 - Files: vfs.read/readBytes/readJSON, vfs.write/writeBytes/writeJSON, vfs.list/exists/remove. vfs.write accepts strings or bytes and optional contentType. Local fetch reads VFS.
-- File scripts expose __filename/__dirname as artifact paths. Use top-level await; console.log or return produces output.
+- File scripts expose absolute __filename and __dirname. Use top-level await; console.log or return produces output.
 - Render with OffscreenCanvas or `await svgToPng(svg, {width, height})` (PNG bytes).
 - Arrow JS handles IPC, not Parquet; use Python for Parquet.
 

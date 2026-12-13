@@ -22,7 +22,7 @@ for (const mobile of [false, true]) {
     await expect.poll(() => page.evaluate(() => window.artifactsE2E.state().drawer)).toBe(false);
     expect(
       await page.evaluate((id) => window.artifactsE2E.tool("artifacts_open", { path: "/note.md" }, id), id),
-    ).toEqual([{ type: "text", content: "Opened artifact: /note.md." }]);
+    ).toEqual([{ type: "text", content: "Opened artifact: /home/user/note.md." }]);
     const panel = page.getByRole("region", { name: "Artifact panel" });
     await expect(panel.getByRole("heading", { name: "Meeting note", exact: true })).toBeVisible();
     await expect(panel.getByText("Original sentence.", { exact: true })).toBeVisible();

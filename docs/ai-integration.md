@@ -303,6 +303,26 @@ Repository, project read and skill tools can also be called this way. Tools
 that acquire the workspace lock use the direct chat path. Scripts access their
 mounted files through the runtime's filesystem. An editor Run has an empty tool catalog.
 
+All three interpreters start in `/home/user` with that directory as `HOME`.
+File tools, attachment references, script metadata and helpers use the same
+absolute paths. For example, `data/sales.csv` and `/home/user/data/sales.csv`
+name one file at startup. Selected skills appear under `/home/user/skills/`.
+`/tmp/` is scratch space for one execution. An artifact in a folder called
+`tmp` remains available at `/home/user/tmp/`.
+
+The workspace transaction keeps storage keys such as `/data/sales.csv`.
+Each worker mounts a snapshot and returns file contents on success. The host
+removes injected skill files and commits the snapshot, including deletions,
+under the chat's workspace lock. Python reuses loaded packages while resetting
+the workspace and scratch files between runs. Python and Bash compare bytes
+to preserve unchanged files even when a script restores older timestamps.
+
+For compatibility, file tools, helpers and the JavaScript VFS accept old
+artifact keys. Native Python and Bash file operations treat a leading slash
+as the runtime root. A new file left under a previously absent top-level
+name can be recovered on success. A conflict with an input or another output
+fails the run and reports the workspace path to use.
+
 Python file scripts receive `__file__`, their own `__main__` module, `sys.argv`,
 and sibling imports. The loader inspects the entry script and its static local
 imports for bundled dependencies before execution; it does not execute modules
@@ -314,8 +334,7 @@ JavaScript scripts receive `process.argv`, `__filename` and `__dirname`, with
 resources available through `vfs`. They retain the existing browser runtime:
 no Node module loader or Code Mode dependency is involved.
 
-Bash uses just-bash in a fresh worker with its virtual filesystem rooted at
-`/home/user/`. File scripts receive `$0` and literal positional arguments and can
+Bash uses just-bash in a fresh worker. File scripts receive `$0` and literal positional arguments and can
 invoke `bash`/`sh` scripts. Use `$(dirname "$0")` for adjacent resources; the
 current just-bash version does not reliably populate `BASH_SOURCE`. Shell
 state resets each run. Successful snapshots commit text and binary file

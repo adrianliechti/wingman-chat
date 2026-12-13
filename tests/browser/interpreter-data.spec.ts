@@ -52,7 +52,7 @@ print("python-data-ok")`,
 if (table.getChild("id").get(0) !== 9007199254740993n || table.getChild("id").get(1) !== null) throw new Error("Arrow values changed");
 vfs.writeBytes("data/javascript.arrow", arrow.tableToIPC(table, "file"));
 vfs.writeBytes("data/stream.arrow", arrow.tableToIPC(table, "stream"));
-const result = await sql("SELECT sum(amount) AS total FROM 'data/analysis.parquet'");
+const result = await sql("SELECT sum(amount) AS total FROM '/home/user/data/analysis.parquet'");
 return result.rows[0].total;`,
       ),
     chatId,

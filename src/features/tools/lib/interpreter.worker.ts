@@ -4,26 +4,15 @@
  * llm/ocr/vision/render/synthesize/transcribe globals proxy back over RPC.
  */
 
-import { loadPyodide as loadPyodideRuntime, type PyodideInterface, version as pyodideVersion } from "pyodide";
+import { type PyodideInterface, version as pyodideVersion } from "pyodide";
 import type { PyProxy } from "pyodide/ffi";
 import type { ImageRenderOptions } from "@/shared/lib/client";
-import { bytesToDataUrl, dataUrlToBytes, isDataUrl } from "@/shared/lib/fileContent";
-import { inferContentTypeFromPath, isTextContentType } from "@/shared/lib/fileTypes";
 import type { RasterizedPage } from "@/shared/lib/pdf";
-import { normalizeArtifactPath, SANDBOX_HOME } from "@/shared/lib/sandbox";
+import { resolveSandboxFile, workspacePath } from "@/shared/lib/sandbox";
 import ASYNCIO_SHIM from "./asyncioShim.py?raw";
-import { bridgeInputPaths, bridgeOutputPath } from "./bridgePaths";
 import DUCKDB_SCOPE from "./duckdbScope.py?raw";
-import {
-  BoundedOutput,
-  CodeExecutionLimitError,
-  DEFAULT_CODE_EXECUTION_LIMITS,
-  resolveCodeExecutionLimits,
-  validateArtifactFiles,
-} from "./executionLimits";
+import { BoundedOutput, DEFAULT_CODE_EXECUTION_LIMITS, resolveCodeExecutionLimits } from "./executionLimits";
 import type {
-  ArtifactFile,
-  ArtifactFiles,
   CodeExecutionRequest,
   CodeExecutionResult,
   ExecuteMessage,
@@ -42,7 +31,8 @@ import PDF_RASTERIZE_SHIM from "./pdfRasterizeShim.py?raw";
 import PYTHON_SCRIPTS from "./pythonScripts.py?raw";
 import RENDER_SHIM from "./renderShim.py?raw";
 import SQL_SHIM from "./sqlShim.py?raw";
-import { clearStrayEntries, rootEntries } from "./strayFiles";
+import { mountFiles } from "./runtimeFiles";
+import { clearStrayEntries, collectPythonFiles, loadPythonRuntime, resetPythonFiles, rootEntries } from "./pythonFiles";
 import SYNTHESIZE_SHIM from "./synthesizeShim.py?raw";
 import TOOLS_SHIM from "./toolsShim.py?raw";
 import TRANSCRIBE_SHIM from "./transcribeShim.py?raw";
@@ -140,148 +130,6 @@ let runScript:
       filename?: string,
     ) => PromiseLike<PythonValue> & { destroy(): void })
   | undefined;
-
-// The Pyodide FS is a session-long singleton, so we sync /home/user incrementally
-// rather than wiping it each call. `lastSyncedFiles` mirrors what's materialized;
-// diffing the next input skips unchanged files and deletes vanished ones. null
-// (first run, new instance, or after an error) forces a clean rebuild so stale
-// files never leak across chats.
-let lastSyncedFiles: ArtifactFiles | null = null;
-let lastSyncedPyodide: PyodideInterface | null = null;
-
-function artifactFsPath(path: string): string {
-  const normalized = normalizeArtifactPath(path);
-  if (!normalized || normalized === "/") throw new Error(`Invalid artifact path: ${path}`);
-  return `${SANDBOX_HOME}${normalized}`;
-}
-
-function writeFileToPyodide(pyodide: PyodideInterface, fsPath: string, file: ArtifactFile): void {
-  if (pyodide.FS.analyzePath(fsPath, true).exists) {
-    const stat = pyodide.FS.lstat(fsPath);
-    if (pyodide.FS.isDir(stat.mode)) {
-      clearDirectory(pyodide, fsPath);
-      pyodide.FS.rmdir(fsPath);
-    } else if (pyodide.FS.isLink(stat.mode)) {
-      pyodide.FS.unlink(fsPath);
-    }
-  }
-  const dir = fsPath.substring(0, fsPath.lastIndexOf("/"));
-  pyodide.FS.mkdirTree(dir);
-
-  if (isDataUrl(file.content) || (file.contentType && !isTextContentType(file.contentType))) {
-    const parsed = dataUrlToBytes(file.content);
-    pyodide.FS.writeFile(fsPath, parsed ? parsed.bytes : new TextEncoder().encode(file.content));
-  } else {
-    pyodide.FS.writeFile(fsPath, file.content);
-  }
-}
-
-function syncFilesToPyodide(pyodide: PyodideInterface, files: ArtifactFiles): void {
-  // `prev` is what we last materialized. A different instance or missing record
-  // means we can't trust the tree, so wipe it and treat every input as new.
-  let prev = lastSyncedPyodide === pyodide ? lastSyncedFiles : null;
-  lastSyncedPyodide = pyodide;
-  if (prev === null) {
-    clearDirectory(pyodide, SANDBOX_HOME);
-    prev = {};
-  }
-  pyodide.FS.mkdirTree(SANDBOX_HOME);
-
-  for (const path of Object.keys(prev)) {
-    const fsPath = `${SANDBOX_HOME}${path}`;
-    if (!(path in files) && pyodide.FS.analyzePath(fsPath, true).exists) pyodide.FS.unlink(fsPath);
-  }
-
-  for (const [path, file] of Object.entries(files)) {
-    const before = prev[path];
-    if (before && before.content === file.content && before.contentType === file.contentType) continue;
-    writeFileToPyodide(pyodide, `${SANDBOX_HOME}${path}`, file);
-  }
-}
-
-// Only a genuine Date older than the run start proves the file was untouched;
-// anything else falls through to a fresh read so we never return stale content.
-function isUnmodifiedSince(mtime: unknown, runStart: number): boolean {
-  return mtime instanceof Date && mtime.getTime() < runStart;
-}
-
-function collectPyodideFiles(
-  pyodide: PyodideInterface,
-  sourceFiles: ArtifactFiles,
-  runStart: number,
-  limits: ReturnType<typeof resolveCodeExecutionLimits>,
-): ArtifactFiles {
-  const files: ArtifactFiles = {};
-  let fileCount = 0;
-  let totalBytes = 0;
-
-  const walk = (dir: string) => {
-    let entries: string[];
-    try {
-      entries = (pyodide.FS.readdir(dir) as string[]).filter((e) => e !== "." && e !== "..");
-    } catch {
-      return;
-    }
-
-    for (const entry of entries) {
-      const fullPath = `${dir}/${entry}`;
-      try {
-        const stat = pyodide.FS.stat(fullPath);
-        if (pyodide.FS.isDir(stat.mode)) {
-          walk(fullPath);
-          continue;
-        }
-
-        fileCount++;
-        if (fileCount > limits.maxFiles) {
-          throw new CodeExecutionLimitError(`Interpreter filesystem has more than ${limits.maxFiles} files`);
-        }
-        const fileBytes = typeof stat.size === "number" ? stat.size : 0;
-        if (fileBytes > limits.maxFileBytes) {
-          throw new CodeExecutionLimitError(
-            `${fullPath} is ${fileBytes} bytes; per-file limit is ${limits.maxFileBytes}`,
-          );
-        }
-        totalBytes += fileBytes;
-        if (totalBytes > limits.maxTotalFileBytes) {
-          throw new CodeExecutionLimitError(
-            `Interpreter filesystem is over the ${limits.maxTotalFileBytes}-byte total limit`,
-          );
-        }
-
-        const artifactPath = `/${fullPath.slice(SANDBOX_HOME.length + 1)}`;
-        if (artifactPath === "/") continue;
-
-        // Input file the run never touched: reuse the caller's content verbatim
-        // instead of reading the bytes back and re-encoding them.
-        const source = sourceFiles[artifactPath];
-        if (source && isUnmodifiedSince(stat.mtime, runStart)) {
-          files[artifactPath] = source;
-          continue;
-        }
-
-        const contentType = source?.contentType ?? inferContentTypeFromPath(artifactPath);
-
-        if (isTextContentType(contentType)) {
-          files[artifactPath] = {
-            content: pyodide.FS.readFile(fullPath, { encoding: "utf8" }) as string,
-            contentType,
-          };
-        } else {
-          const bytes = pyodide.FS.readFile(fullPath) as Uint8Array;
-          const ct = contentType ?? "application/octet-stream";
-          files[artifactPath] = { content: bytesToDataUrl(bytes, ct), contentType: ct };
-        }
-      } catch (error) {
-        if (error instanceof CodeExecutionLimitError) throw error;
-        // Skip unreadable files.
-      }
-    }
-  };
-
-  walk(SANDBOX_HOME);
-  return files;
-}
 
 /**
  * Load everything the code needs from the offline lock in the bundle. The bundler
@@ -398,18 +246,8 @@ async function installExecutionHelpers(
 
 function loadPyodide(): Promise<PyodideInterface> {
   if (!pyodideReady) {
-    pyodideReady = loadPyodideRuntime({ indexURL: PYODIDE_INDEX_URL })
+    pyodideReady = loadPythonRuntime(PYODIDE_INDEX_URL)
       .then(async (p) => {
-        // Default cwd is /home/pyodide, which is outside the synced tree —
-        // relative-path writes (open("out.csv", "w")) would be silently lost.
-        p.FS.mkdirTree(SANDBOX_HOME);
-        p.FS.chdir(SANDBOX_HOME);
-        // Matplotlib's default backend wants a DOM canvas the worker lacks, so figure
-        // creation would fail. Force the headless Agg backend (savefig still works);
-        // an explicit matplotlib.use(...) in user code still wins.
-        p.runPython("import os; os.environ.setdefault('MPLBACKEND', 'Agg'); _wingman_base_environ = dict(os.environ)", {
-          filename: "<wingman-setup>",
-        });
         await p.runPythonAsync(ASYNCIO_SHIM, { filename: "<wingman-asyncio>" });
         rewriteAsyncEntrypoints = p.globals.get("_wingman_rewrite_async") as (code: string) => string;
         // Internal code runs under "<wingman-*" filenames so "<exec>" means user code only.
@@ -443,11 +281,7 @@ async function executeCode(
     const limits = resolveCodeExecutionLimits(request.limits);
     maxOutputBytes = limits.maxOutputBytes;
     captured = new BoundedOutput(maxOutputBytes);
-    const inputFiles = request.files ?? {};
-    validateArtifactFiles(inputFiles, limits, "Interpreter input filesystem");
-    const files = Object.fromEntries(
-      Object.entries(inputFiles).map(([path, file]) => [normalizeArtifactPath(path)!, file]),
-    );
+    const mounted = mountFiles(request.files ?? {}, limits);
     const pyodide = await loadPyodide();
 
     let code = request.code.replace(/^\uFEFF/, "");
@@ -460,12 +294,8 @@ async function executeCode(
       }
     }
 
-    syncFilesToPyodide(pyodide, files);
-    pyodide.FS.chdir(SANDBOX_HOME);
-    pyodide.runPython("import os; os.environ.clear(); os.environ.update(_wingman_base_environ)", {
-      filename: "<wingman-setup>",
-    });
-    const filename = request.path ? artifactFsPath(request.path) : undefined;
+    resetPythonFiles(pyodide, mounted);
+    const filename = request.path ? workspacePath(request.path) : undefined;
     await ensurePackagesLoaded(pyodide, code, filename);
 
     const rootBefore = rootEntries(pyodide.FS);
@@ -485,23 +315,11 @@ async function executeCode(
       }
       onStarted?.();
 
-      const runStart = Date.now();
       const output = await runPythonCode(pyodide, code, globals, captured, limits.maxOutputBytes, filename);
 
       // Flush database files and discard SQL state before capturing the run.
       closeDuckDb?.();
-      // Files written at bare artifact paths (/charts/out.png) belong to the workspace.
-      clearStrayEntries(pyodide.FS, rootBefore, true);
-      const resultFiles = collectPyodideFiles(pyodide, files, runStart, limits);
-      validateArtifactFiles(resultFiles, limits);
-      // Remember the materialized tree so the next call can sync incrementally.
-      lastSyncedFiles = resultFiles;
-
-      return {
-        success: true,
-        output,
-        files: resultFiles,
-      };
+      return collectPythonFiles(pyodide, mounted, limits, rootBefore, output);
     } finally {
       executionController.abort();
       activeRpcSignal = undefined;
@@ -515,14 +333,12 @@ async function executeCode(
           scope?.destroy();
           lockDownUserNetwork();
           // A failed run leaves nothing behind for the next one to adopt.
-          clearStrayEntries(pyodide.FS, rootBefore, false);
+          clearStrayEntries(pyodide.FS, rootBefore);
         }
       }
     }
   } catch (error) {
     console.error("Code execution error:", error);
-    // FS state may be inconsistent — force a clean rebuild on the next call.
-    lastSyncedFiles = null;
     const boundedError = new BoundedOutput(maxOutputBytes);
     boundedError.append(describeExecutionError(error));
     return {
@@ -530,27 +346,6 @@ async function executeCode(
       output: captured?.value().trim() ?? "",
       error: boundedError.value(),
     };
-  }
-}
-
-function clearDirectory(pyodide: PyodideInterface, dir: string): void {
-  let entries: string[];
-  try {
-    entries = (pyodide.FS.readdir(dir) as string[]).filter((e) => e !== "." && e !== "..");
-  } catch {
-    return;
-  }
-
-  for (const entry of entries) {
-    const fullPath = `${dir}/${entry}`;
-    const stat = pyodide.FS.lstat(fullPath);
-
-    if (pyodide.FS.isDir(stat.mode)) {
-      clearDirectory(pyodide, fullPath);
-      pyodide.FS.rmdir(fullPath);
-    } else {
-      pyodide.FS.unlink(fullPath);
-    }
   }
 }
 
@@ -578,10 +373,7 @@ function requestLlm(prompt: string, optionsJson?: string | null): Promise<string
 }
 
 function readWorkerFile(pyodide: PyodideInterface, path: string, helper: string): RenderInput {
-  const resolved = bridgeInputPaths(path, pyodide.FS.cwd()).find(
-    (candidate) => pyodide.FS.analyzePath(candidate).exists,
-  );
-  if (!resolved) throw new Error(`${helper}: cannot read file: ${path}`);
+  const resolved = resolveSandboxFile(path, pyodide.FS.cwd());
   try {
     return { path: resolved, data: pyodide.FS.readFile(resolved) as Uint8Array };
   } catch {
@@ -590,7 +382,7 @@ function readWorkerFile(pyodide: PyodideInterface, path: string, helper: string)
 }
 
 function prepareWorkerOutput(pyodide: PyodideInterface, path: string): string {
-  const output = bridgeOutputPath(path, pyodide.FS.cwd());
+  const output = resolveSandboxFile(path, pyodide.FS.cwd());
   if (pyodide.FS.analyzePath(output).exists && pyodide.FS.isDir(pyodide.FS.stat(output).mode)) {
     throw new Error(`Output path is a directory: ${output}`);
   }

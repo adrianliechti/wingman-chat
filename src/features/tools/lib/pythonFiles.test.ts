@@ -1,7 +1,9 @@
 // @vitest-environment node
-import { loadPyodide, type PyodideInterface } from "pyodide";
+import type { PyodideInterface } from "pyodide";
 import { beforeAll, describe, expect, it } from "vitest";
-import { clearStrayEntries, isStrayRoot, rootEntries, rootName } from "./strayFiles";
+import { DEFAULT_CODE_EXECUTION_LIMITS } from "./executionLimits";
+import { createSnapshot, isStrayRoot, mountFiles, rootName } from "./runtimeFiles";
+import { clearStrayEntries, loadPythonRuntime, resetPythonFiles, rootEntries } from "./pythonFiles";
 
 describe("stray root entries", () => {
   it("names the first path segment", () => {
@@ -23,17 +25,24 @@ describe("stray root entries", () => {
 // rules are checked against the real thing rather than a stand-in.
 describe("stray files in the Python filesystem", () => {
   let pyodide: PyodideInterface;
-  const read = (path: string) => pyodide.FS.readFile(path, { encoding: "utf8" }) as string;
+  const snapshot = () => createSnapshot(mountFiles({}, DEFAULT_CODE_EXECUTION_LIMITS), DEFAULT_CODE_EXECUTION_LIMITS);
   const exists = (path: string) => pyodide.FS.analyzePath(path).exists;
 
   beforeAll(async () => {
-    pyodide = await loadPyodide();
-    pyodide.FS.mkdirTree("/home/user/docs");
-    pyodide.FS.chdir("/home/user");
+    pyodide = await loadPythonRuntime();
   }, 60_000);
 
-  it("moves files written at bare artifact paths into the workspace", () => {
-    pyodide.FS.writeFile("/home/user/docs/a.md", "before");
+  it("starts in the workspace home, removes scratch files and resets changed environment variables", () => {
+    expect(pyodide.runPython("import os; (os.getcwd(), os.environ['HOME']) == ('/home/user', '/home/user')")).toBe(
+      true,
+    );
+    pyodide.runPython("os.environ['HOME'] = '/tmp'; os.chdir('/tmp'); open('scratch', 'w').close()");
+    resetPythonFiles(pyodide, mountFiles({}, DEFAULT_CODE_EXECUTION_LIMITS));
+    expect(exists("/tmp/scratch")).toBe(false);
+    expect(pyodide.runPython("os.environ['HOME'] == os.getcwd() == '/home/user'")).toBe(true);
+  });
+
+  it("collects new outputs without writing back to the mount", () => {
     const before = rootEntries(pyodide.FS);
     pyodide.runPython(`
 import os
@@ -44,11 +53,15 @@ os.makedirs("/docs", exist_ok=True)
 open("/docs/a.md", "w").write("after")
 open("/tmp/work.txt", "w").write("scratch")
 `);
-    clearStrayEntries(pyodide.FS, before, true);
+    const result = snapshot();
+    clearStrayEntries(pyodide.FS, before, result.recover);
+    const { files, output } = result.finish("");
+    expect(output).toContain("Recovered output");
 
-    expect(read("/home/user/charts/2026/revenue.csv")).toBe("region,total");
-    expect(read("/home/user/summary.txt")).toBe("top");
-    expect(read("/home/user/docs/a.md")).toBe("after");
+    expect(files["/charts/2026/revenue.csv"].content).toBe("region,total");
+    expect(files["/summary.txt"].content).toBe("top");
+    expect(files["/docs/a.md"].content).toBe("after");
+    expect(exists("/home/user/docs/a.md")).toBe(false);
     expect(exists("/home/user/tmp")).toBe(false);
     expect(exists("/charts")).toBe(false);
     expect(exists("/summary.txt")).toBe(false);
@@ -59,20 +72,21 @@ open("/tmp/work.txt", "w").write("scratch")
   it("discards them after a failed run", () => {
     const before = rootEntries(pyodide.FS);
     pyodide.runPython(`open("/lost.txt", "w").write("x")`);
-    clearStrayEntries(pyodide.FS, before, false);
+    clearStrayEntries(pyodide.FS, before);
 
     expect(exists("/lost.txt")).toBe(false);
     expect(exists("/home/user/lost.txt")).toBe(false);
   });
 
-  it("keeps a workspace folder when a stray file has its name", () => {
+  it("rejects a stray file that would replace a workspace folder", () => {
     pyodide.FS.mkdirTree("/home/user/reports");
     pyodide.FS.writeFile("/home/user/reports/q1.txt", "kept");
     const before = rootEntries(pyodide.FS);
     pyodide.runPython(`open("/reports", "w").write("clash")`);
-    clearStrayEntries(pyodide.FS, before, true);
-
-    expect(read("/home/user/reports/q1.txt")).toBe("kept");
+    const result = snapshot();
+    result.add("/home/user/reports/q1.txt", 4, () => pyodide.FS.readFile("/home/user/reports/q1.txt"));
+    clearStrayEntries(pyodide.FS, before, result.recover);
+    expect(() => result.finish("")).toThrow(/file at \/reports/);
     expect(exists("/reports")).toBe(false);
   });
 });
