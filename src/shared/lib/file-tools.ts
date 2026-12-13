@@ -641,7 +641,7 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
     },
     description: [
       `Create, edit and move files in the ${opts.spaceName}. Entries apply in order as one atomic batch: if one fails, no file changes. Batch every change you already know.`,
-      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set. An empty old_string creates a file or fills an empty one; with replace_all it replaces all content of a file you have read.`,
+      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set. An empty old_string creates a file or fills an empty one. To rewrite a whole file you have read, leave old_string empty and set replace_all; never copy the old content into old_string.`,
       "move_to moves or renames the file once the entry's replacement applied. With both strings empty the entry only moves, which also works for binary files and folders.",
       "Minor whitespace, quote and dash differences are tolerated. An existing UTF-8 BOM and uniform line endings are preserved. Structured formats are validated after saving: a successful save can still need corrections.",
     ].join("\n"),
@@ -650,7 +650,9 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         .array(
           z.strictObject({
             path: z.string().describe("Absolute virtual path, such as /report.md."),
-            old_string: z.string().describe("Exact text to replace; empty to create a file or only move one."),
+            old_string: z
+              .string()
+              .describe("Exact text to replace; empty to create, rewrite (with replace_all) or only move a file."),
             new_string: z.string().describe("Replacement text, or the file's complete content."),
             replace_all: z.boolean().default(false).describe("Replace every occurrence.").optional(),
             move_to: z.string().describe("New path for the file; nothing may exist there.").optional(),
