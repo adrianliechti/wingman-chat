@@ -41,7 +41,7 @@ describe("executionHints", () => {
       files,
     });
     expect(hint).toContain('Could not open "/home/user/sales.csv"');
-    expect(hint).toContain("/data/sales_2024.csv, /data/sales_2023.csv");
+    expect(hint).toContain("/home/user/data/sales_2024.csv, /home/user/data/sales_2023.csv");
     expect(hint).not.toContain("mounted under");
   });
 
@@ -58,7 +58,7 @@ describe("executionHints", () => {
       language: "python",
       files,
     });
-    expect(listed).toContain("Workspace files: /data/sales_2024.csv");
+    expect(listed).toContain("Workspace files: /home/user/data/sales_2024.csv");
     const [empty] = executionHints("FileNotFoundError: [Errno 44] No such file or directory: 'report.pdf'", {
       language: "python",
       files: [],

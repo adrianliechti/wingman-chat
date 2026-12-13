@@ -63,10 +63,10 @@ describe("constructors", () => {
 
   it("marks references, selections and feedback for the UI while the model reads prose", () => {
     const ref = artifactRefPart({ path: "/notes.md", displayName: "notes.md" });
-    expect(ref.content).toBe("\nWorkspace file: /notes.md");
+    expect(ref.content).toBe("\nWorkspace file: /home/user/notes.md");
     expect(ref.metadata).toEqual({ artifactRef: { path: "/notes.md", displayName: "notes.md" } });
     const selection = artifactSelectionPart({ path: "/a.md", text: "code ``` fence", startLine: 3, endLine: 4 });
-    expect(selection.content).toBe("\nSelected text in /a.md (lines 3-4):\n````\ncode ``` fence\n````");
+    expect(selection.content).toBe("\nSelected text in /home/user/a.md (lines 3-4):\n````\ncode ``` fence\n````");
     expect(selection.metadata).toEqual({
       artifactSelection: { path: "/a.md", text: "code ``` fence", startLine: 3, endLine: 4 },
     });
@@ -105,7 +105,7 @@ describe("readers", () => {
   it("separates typed prose from references and keeps the provider text intact", () => {
     const message = userMessage([text("Edit this"), artifactRefPart({ path: "/a.md" })]);
     expect(promptText(message)).toBe("Edit this");
-    expect(messageText(message)).toBe("Edit this\nWorkspace file: /a.md");
+    expect(messageText(message)).toBe("Edit this\nWorkspace file: /home/user/a.md");
   });
 
   it("reads phases from text parts and picks the final answer", () => {

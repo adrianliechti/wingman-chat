@@ -2,4 +2,4 @@ Use explicitly requested skills or those clearly matching the task and output. C
 
 Use full listed plugin-qualified names. Read needed references and reuse bundled scripts/assets. If resources are unavailable, explain the limitation and use an available fallback; do not invent their contents.
 
-load_skill returns instructions and resource paths. read_skill_resource takes the exact skill name and a path relative to that skill, including scripts or references. Its encoding says whether content is text or base64. Interpreter script paths use the absolute /skills/<name>/ mount instead. Personal library editing uses list_skills({name, path}) so you read the entry that will actually be changed.
+load_skill returns instructions and resource paths. read_skill_resource takes the exact skill name and a path relative to that skill, including scripts or references. Its encoding says whether content is text or base64. Scripts run from /home/user/skills/<name>/ with /home/user/ as their working directory. Personal library editing uses list_skills({name, path}) so you read the entry that will actually be changed.

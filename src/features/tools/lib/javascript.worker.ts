@@ -6,20 +6,11 @@
  */
 
 import type { ImageRenderOptions } from "@/shared/lib/client";
-import { bytesToDataUrl, dataUrlToBytes, isDataUrl } from "@/shared/lib/fileContent";
-import { inferContentTypeFromPath, isTextContentType } from "@/shared/lib/fileTypes";
 import type { RasterizedPage } from "@/shared/lib/pdf";
-import { normalizeArtifactPath } from "@/shared/lib/sandbox";
-import { bridgeArtifactPath } from "./bridgePaths";
-import {
-  BoundedOutput,
-  CodeExecutionLimitError,
-  resolveCodeExecutionLimits,
-  validateArtifactFiles,
-} from "./executionLimits";
+import { SANDBOX_HOME, workspacePath } from "@/shared/lib/sandbox";
+import { createJavaScriptFiles, toBytes, type JavaScriptFiles } from "./javascriptFiles";
+import { BoundedOutput, resolveCodeExecutionLimits } from "./executionLimits";
 import type {
-  ArtifactFile,
-  ArtifactFiles,
   CodeExecutionRequest,
   CodeExecutionResult,
   ExecuteMessage,
@@ -39,149 +30,14 @@ const ctx = self as unknown as {
 
 const NETWORK_DISABLED = "Network access is disabled in the JavaScript sandbox";
 
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-// `dirty` distinguishes files the run wrote/changed (must be re-encoded) from
-// untouched inputs (returned verbatim from `original`, skipping a decode/encode
-// round trip).
-
-interface VfsEntry {
-  bytes: Uint8Array;
-  contentType?: string;
-  dirty: boolean;
-  original?: ArtifactFile;
-}
-
-type Vfs = Map<string, VfsEntry>;
-
-// The VFS for the run currently executing — the sandboxed `fetch` closes over
-// this. Runs are serialized, so a single slot suffices.
-let currentVfs: Vfs | null = null;
-
-// Sink for the current run's `process.stdout`/`stderr` writes (raw, no newline).
 let currentStdout: ((text: string) => void) | null = null;
-
-function normalizePath(path: string): string | undefined {
-  return normalizeArtifactPath(path);
-}
-
-function loadVfs(files: ArtifactFiles): Vfs {
-  const vfs: Vfs = new Map();
-  for (const [path, file] of Object.entries(files)) {
-    const key = normalizePath(path);
-    if (!key) continue;
-    let bytes: Uint8Array;
-    if (isDataUrl(file.content) || (file.contentType && !isTextContentType(file.contentType))) {
-      const parsed = dataUrlToBytes(file.content);
-      bytes = parsed ? parsed.bytes : encoder.encode(file.content);
-    } else {
-      bytes = encoder.encode(file.content);
-    }
-    vfs.set(key, { bytes, contentType: file.contentType, dirty: false, original: file });
-  }
-  return vfs;
-}
-
-function collectVfs(vfs: Vfs): ArtifactFiles {
-  const files: ArtifactFiles = {};
-  for (const [path, entry] of vfs) {
-    if (!entry.dirty && entry.original) {
-      files[path] = entry.original;
-      continue;
-    }
-    const contentType = entry.contentType ?? inferContentTypeFromPath(path);
-    if (isTextContentType(contentType)) {
-      files[path] = { content: decoder.decode(entry.bytes), contentType };
-    } else {
-      const ct = contentType ?? "application/octet-stream";
-      files[path] = { content: bytesToDataUrl(entry.bytes, ct), contentType: ct };
-    }
-  }
-  return files;
-}
-
-function toBytes(data: unknown): Uint8Array {
-  if (typeof data === "string") return encoder.encode(data);
-  if (data instanceof Uint8Array) return data;
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (ArrayBuffer.isView(data)) {
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  }
-  throw new Error("write: data must be a string, Uint8Array, ArrayBuffer, or typed array");
-}
-
-// Path-normalized byte access over the VFS, shared by the `vfs` helper and the
-// AI bridges. `writeBytes` returns the normalized key.
-function vfsAccess(vfs: Vfs, limits: ReturnType<typeof resolveCodeExecutionLimits>) {
-  const readFile = (path: string) => {
-    const key = bridgeArtifactPath(path);
-    const entry = vfs.get(key);
-    if (!entry) throw new Error(`file not found: ${path}`);
-    return { path: key, data: entry.bytes };
-  };
-  const checkOutput = (key: string): string => {
-    for (const existing of vfs.keys()) {
-      if (existing.startsWith(`${key}/`)) throw new Error(`Output path is a directory: ${key}`);
-      if (key.startsWith(`${existing}/`)) throw new Error(`Output parent is a file: ${existing}`);
-    }
-    return key;
-  };
-  const writeFile = (key: string, data: unknown, contentType?: string): string => {
-    checkOutput(key);
-    const bytes = toBytes(data);
-    if (!vfs.has(key) && vfs.size + 1 > limits.maxFiles) {
-      throw new CodeExecutionLimitError(`Interpreter filesystem has more than ${limits.maxFiles} files`);
-    }
-    if (bytes.byteLength > limits.maxFileBytes) {
-      throw new CodeExecutionLimitError(
-        `${key} is ${bytes.byteLength} bytes; per-file limit is ${limits.maxFileBytes}`,
-      );
-    }
-    const previousBytes = vfs.get(key)?.bytes.byteLength ?? 0;
-    let totalBytes = bytes.byteLength - previousBytes;
-    for (const entry of vfs.values()) totalBytes += entry.bytes.byteLength;
-    if (totalBytes > limits.maxTotalFileBytes) {
-      throw new CodeExecutionLimitError(
-        `Interpreter filesystem is over the ${limits.maxTotalFileBytes}-byte total limit`,
-      );
-    }
-    const ct = contentType ?? inferContentTypeFromPath(key) ?? (typeof data === "string" ? "text/plain" : undefined);
-    vfs.set(key, { bytes, contentType: ct, dirty: true });
-    return key;
-  };
-  return { readFile, prepareOutput: (path: string) => checkOutput(bridgeArtifactPath(path)), writeFile };
-}
-
-// The `vfs` helper handed to user code. Inputs are normalized so "data.csv",
-// "/data.csv", and "/home/user/data.csv" all resolve to the same file.
-function buildVfs(vfs: Vfs, limits: ReturnType<typeof resolveCodeExecutionLimits>) {
-  const { readFile, writeFile } = vfsAccess(vfs, limits);
-  const readBytes = (path: string): Uint8Array => readFile(path).data;
-  const writeBytes = (path: string, data: unknown, contentType?: string): string =>
-    writeFile(bridgeArtifactPath(path), data, contentType);
-  return {
-    list: (): string[] => [...vfs.keys()].sort(),
-    exists: (path: string): boolean => vfs.has(bridgeArtifactPath(path)),
-    readBytes,
-    readText: (path: string): string => decoder.decode(readBytes(path)),
-    read: (path: string): string => decoder.decode(readBytes(path)),
-    readJSON: (path: string): unknown => JSON.parse(decoder.decode(readBytes(path))),
-    write: (path: string, data: unknown, contentType?: string): string => writeBytes(path, data, contentType),
-    writeBytes: (path: string, data: unknown, contentType?: string): string => writeBytes(path, data, contentType),
-    writeText: (path: string, text: string, contentType?: string): string =>
-      writeBytes(path, String(text), contentType ?? "text/plain"),
-    writeJSON: (path: string, value: unknown): string =>
-      writeBytes(path, JSON.stringify(value, null, 2), "application/json"),
-    remove: (path: string): boolean => vfs.delete(bridgeArtifactPath(path)),
-  };
-}
 
 const workerGlobal = self as unknown as Record<string, unknown>;
 const nativeFetch =
   typeof workerGlobal.fetch === "function" ? (workerGlobal.fetch as typeof fetch).bind(self) : undefined;
 
-function patchNetwork(): void {
+function patchNetwork(files: JavaScriptFiles): void {
   const g = workerGlobal;
 
   const isRemote = (url: string) => /^(https?|wss?|ftp|ftps|ws|file):/i.test(url) || url.startsWith("//");
@@ -201,8 +57,12 @@ function patchNetwork(): void {
     // data:/blob: URLs never hit the network — serve them with the native fetch.
     if (isLocalScheme(url) && nativeFetch) return nativeFetch(url, init as RequestInit);
 
-    const key = normalizePath(url);
-    const entry = key ? currentVfs?.get(key) : undefined;
+    let entry;
+    try {
+      entry = files.lookup(url);
+    } catch {
+      // Invalid local paths are missing resources.
+    }
     if (!entry) {
       return new Response(null, { status: 404, statusText: "Not Found" });
     }
@@ -276,8 +136,7 @@ function sql(query: string, params?: unknown[]): Promise<unknown> {
  * VFS, outputs written back, proxied to the main thread. Built per-run so they
  * bind to that run's VFS.
  */
-function buildBridges(vfs: Vfs, limits: ReturnType<typeof resolveCodeExecutionLimits>) {
-  const { readFile, prepareOutput, writeFile } = vfsAccess(vfs, limits);
+function buildBridges({ readFile, prepareOutput, writeFile }: JavaScriptFiles) {
   return {
     ocr: (path: string): Promise<string> =>
       callMain<string>((port) => ({ type: "ocr-request", ...readFile(path), port })),
@@ -408,7 +267,7 @@ function sandboxRequire(name: unknown): never {
   );
 }
 
-function makeProcessStub(request: CodeExecutionRequest) {
+function makeProcessStub(files: JavaScriptFiles, filename: string, args: string[] = []) {
   const write = (chunk: unknown): boolean => {
     currentStdout?.(typeof chunk === "string" ? chunk : decoder.decode(toBytes(chunk)));
     return true;
@@ -416,16 +275,16 @@ function makeProcessStub(request: CodeExecutionRequest) {
   const noop = () => {};
   return {
     browser: true,
-    env: {} as Record<string, string | undefined>,
-    argv: ["node", request.path ?? "/sandbox.js", ...(request.args ?? [])],
+    env: { HOME: SANDBOX_HOME, PWD: SANDBOX_HOME },
+    argv: ["node", filename, ...args],
     platform: "browser",
     arch: "wasm32",
     pid: 1,
     title: "wingman-sandbox",
     version: "",
     versions: {} as Record<string, string>,
-    cwd: () => "/",
-    chdir: noop,
+    cwd: files.cwd,
+    chdir: files.chdir,
     exit: noop,
     nextTick: (cb: (...a: unknown[]) => void, ...args: unknown[]) => queueMicrotask(() => cb(...args)),
     stdout: { write, isTTY: false },
@@ -437,11 +296,10 @@ function makeProcessStub(request: CodeExecutionRequest) {
   };
 }
 
-async function ensureRuntimeCompat(request: CodeExecutionRequest): Promise<void> {
+async function ensureRuntimeCompat(request: CodeExecutionRequest, files: JavaScriptFiles): Promise<void> {
   const { code } = request;
   const g = globalThis as Record<string, unknown>;
-  const filename = request.path ? normalizePath(request.path) : "/sandbox.js";
-  if (!filename) throw new Error(`Invalid script path: ${request.path}`);
+  const filename = workspacePath(request.path ?? "/sandbox.js");
   g.__filename = filename;
   g.__dirname = filename.slice(0, filename.lastIndexOf("/")) || "/";
   // echarts and Node snippets read the Node-only `global` when `window` is
@@ -449,7 +307,7 @@ async function ensureRuntimeCompat(request: CodeExecutionRequest): Promise<void>
   g.global ??= globalThis;
   g.setImmediate ??= (cb: (...a: unknown[]) => void, ...args: unknown[]) => setTimeout(cb, 0, ...args);
   // Fresh `process` each run so `process.env` writes don't leak between runs.
-  if (/\bprocess\b/.test(code)) g.process = makeProcessStub({ ...request, path: filename });
+  if (/\bprocess\b/.test(code)) g.process = makeProcessStub(files, filename, request.args);
   if (/\bBuffer\b/.test(code) && !g.Buffer) {
     try {
       g.Buffer = (await import("buffer")).Buffer;
@@ -497,8 +355,6 @@ async function executeJs(
   port: MessagePort,
   onStarted?: () => void,
 ): Promise<CodeExecutionResult> {
-  patchNetwork();
-  const { files = {} } = request;
   // Function bodies do not accept a file's hashbang. Keep its newline so error
   // locations still match the script selected by execute_script.
   const code = request.code.replace(/^\uFEFF?#![^\r\n]*/, "");
@@ -510,28 +366,24 @@ async function executeJs(
   }
 
   const limits = resolveCodeExecutionLimits(request.limits);
-  validateArtifactFiles(files, limits, "Interpreter input filesystem");
-
-  const vfs = loadVfs(files);
-  currentVfs = vfs;
-
   const output = new BoundedOutput(limits.maxOutputBytes);
-  currentStdout = (text) => {
-    output.append(text);
-  };
-  const sandboxConsole = makeConsole((line) => {
-    output.append(`${line}\n`);
-  });
-
-  // AI helpers go on globalThis (not as AsyncFunction params) so user code can
-  // declare locals named `render`, `translate`, … without a duplicate-parameter
-  // SyntaxError. Removed in finally.
-  const g = globalThis as Record<string, unknown>;
-  const bridges: Record<string, unknown> = { llm, sql, tools: scriptToolClient(port), ...buildBridges(vfs, limits) };
-  Object.assign(g, bridges);
-
   try {
-    await ensureRuntimeCompat(request);
+    const files = createJavaScriptFiles(request.files ?? {}, limits);
+    patchNetwork(files);
+
+    currentStdout = (text) => {
+      output.append(text);
+    };
+    const sandboxConsole = makeConsole((line) => {
+      output.append(`${line}\n`);
+    });
+
+    // Bind helpers on the worker global so scripts can shadow them with local declarations.
+    const g = globalThis as Record<string, unknown>;
+    const bridges: Record<string, unknown> = { llm, sql, tools: scriptToolClient(port), ...buildBridges(files) };
+    Object.assign(g, bridges);
+
+    await ensureRuntimeCompat(request, files);
 
     const lazyValues = await Promise.all(
       LAZY_GLOBALS.map(async (lib) => {
@@ -552,15 +404,14 @@ async function executeJs(
 
     onStarted?.();
 
-    const value = await fn(buildVfs(vfs, limits), sandboxConsole, svgToPng, sandboxRequire, ...lazyValues);
+    const value = await fn(files.vfs, sandboxConsole, svgToPng, sandboxRequire, ...lazyValues);
 
     const trimmed = output.value().trim();
     const returned = new BoundedOutput(limits.maxOutputBytes);
     if (value !== undefined && value !== null) returned.append(formatValue(value));
     const resolvedOutput = trimmed || returned.value() || NO_OUTPUT_MESSAGE;
 
-    const resultFiles = collectVfs(vfs);
-    validateArtifactFiles(resultFiles, limits);
+    const resultFiles = files.snapshot();
     return { success: true, output: resolvedOutput, files: resultFiles };
   } catch (error) {
     const boundedError = new BoundedOutput(limits.maxOutputBytes);
@@ -573,14 +424,11 @@ async function executeJs(
   } finally {
     // The host disposes this worker after the reply, so no user-observable
     // state can cross an execution boundary.
-    currentVfs = null;
     currentStdout = null;
   }
 }
 
-// Executions are serialized: the VFS-backed `fetch` closes over a single
-// `currentVfs` slot, so concurrent runs would interleave at await points. RPC
-// replies arrive on their own ports and bypass this chain.
+// Serialize changes to worker globals. RPC replies use their own ports.
 let executionChain: Promise<void> = Promise.resolve();
 
 ctx.addEventListener("message", (event) => {

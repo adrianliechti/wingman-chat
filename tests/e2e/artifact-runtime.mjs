@@ -6,26 +6,13 @@
  * does in the browser: mounted under /home/user, nothing to read at bare
  * artifact paths, changes committed only when the run succeeds.
  *
- * JavaScript is a small stand-in (vfs, console and llm) because the worker
- * runtime needs browser globals. Helpers other than llm are not provided.
+ * JavaScript uses the production VFS with a small console and process shim.
+ * Helpers other than llm are not provided.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { loadPyodide } from "pyodide";
 
-const HOME = "/home/user";
 const PYODIDE_DIR = path.resolve("public/pyodide");
-
-const RESET_HOME = `
-import os, shutil
-for _name in os.listdir("${HOME}"):
-    _path = os.path.join("${HOME}", _name)
-    if os.path.isdir(_path) and not os.path.islink(_path):
-        shutil.rmtree(_path)
-    else:
-        os.remove(_path)
-os.chdir("${HOME}")
-`;
 
 const PYTHON_HELPERS = `
 async def llm(prompt, system=None, model=None, effort=None):
@@ -43,41 +30,26 @@ if "matplotlib.pyplot" in sys.modules:
  * @returns execute(args, workspace, llm), where llm answers the helper: (prompt, system) => text.
  */
 export async function createArtifactRuntime({ load }) {
-  const [bash, hints, languages, traceback, protocol, content, types, stray] = await Promise.all([
+  const [bash, hints, languages, traceback, protocol, sandbox, runtime, pyFiles, jsFiles, limits] = await Promise.all([
     load("/src/features/tools/lib/bashRuntime.ts"),
     load("/src/features/tools/lib/executionHints.ts"),
     load("/src/features/tools/lib/scriptLanguage.ts"),
     load("/src/features/tools/lib/pythonTraceback.ts"),
     load("/src/features/tools/lib/interpreterProtocol.ts"),
-    load("/src/shared/lib/fileContent.ts"),
-    load("/src/shared/lib/fileTypes.ts"),
-    load("/src/features/tools/lib/strayFiles.ts"),
+    load("/src/shared/lib/sandbox.ts"),
+    load("/src/features/tools/lib/runtimeFiles.ts"),
+    load("/src/features/tools/lib/pythonFiles.ts"),
+    load("/src/features/tools/lib/javascriptFiles.ts"),
+    load("/src/features/tools/lib/executionLimits.ts"),
   ]);
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-  /** The stored form of a file the script left behind: text when it decodes, a data URL otherwise. */
-  const stored = (artifactPath, bytes, original) => {
-    let contentType = original?.contentType ?? types.inferContentTypeFromPath(artifactPath);
-    if (types.isTextContentType(contentType)) {
-      try {
-        return { content: decoder.decode(bytes), contentType };
-      } catch {
-        contentType = "application/octet-stream";
-      }
-    }
-    contentType ??= "application/octet-stream";
-    return { content: content.bytesToDataUrl(bytes, contentType), contentType };
-  };
+  const defaults = limits.DEFAULT_CODE_EXECUTION_LIMITS;
 
   let python;
   let rewriteAsyncEntrypoints;
   const loadPython = () =>
     (python ??= (async () => {
       const [version] = await fs.readdir(PYODIDE_DIR);
-      const pyodide = await loadPyodide({ indexURL: `${path.join(PYODIDE_DIR, version)}/` });
-      pyodide.FS.mkdirTree(HOME);
-      pyodide.runPython("import os; os.environ.setdefault('MPLBACKEND', 'Agg')");
+      const pyodide = await pyFiles.loadPythonRuntime(`${path.join(PYODIDE_DIR, version)}/`);
       await pyodide.runPythonAsync(await fs.readFile("src/features/tools/lib/asyncioShim.py", "utf8"));
       rewriteAsyncEntrypoints = pyodide.globals.get("_wingman_rewrite_async");
       return pyodide;
@@ -96,14 +68,9 @@ export async function createArtifactRuntime({ load }) {
     const lines = [];
     pyodide.setStdout({ batched: (line) => lines.push(line) });
     pyodide.setStderr({ batched: (line) => lines.push(line) });
-    pyodide.runPython(RESET_HOME);
-    for (const [artifactPath, file] of Object.entries(request.files)) {
-      const fsPath = `${HOME}${artifactPath}`;
-      pyodide.FS.mkdirTree(path.posix.dirname(fsPath));
-      pyodide.FS.writeFile(fsPath, content.dataUrlToBytes(file.content)?.bytes ?? encoder.encode(file.content));
-    }
-
-    const rootBefore = stray.rootEntries(pyodide.FS);
+    const mounted = runtime.mountFiles(request.files, defaults);
+    pyFiles.resetPythonFiles(pyodide, mounted);
+    const rootBefore = pyFiles.rootEntries(pyodide.FS);
     const globals = pyodide.toPy({});
     try {
       let code = request.code.replace(/^﻿/, "");
@@ -115,68 +82,53 @@ export async function createArtifactRuntime({ load }) {
       await pyodide.loadPackagesFromImports(code, { messageCallback: () => {}, errorCallback: () => {} });
       globals.set("_bench_llm", request.llm);
       pyodide.runPython(PYTHON_HELPERS, { globals });
-      const argv = [request.path ? `${HOME}${request.path}` : "", ...(request.args ?? [])];
+      const argv = [request.path ? sandbox.workspacePath(request.path) : "", ...(request.args ?? [])];
       pyodide.runPython(`import sys; sys.argv = ${JSON.stringify(argv)}`, { globals });
-      if (request.path) globals.set("__file__", `${HOME}${request.path}`);
+      if (request.path) globals.set("__file__", sandbox.workspacePath(request.path));
       await pyodide.runPythonAsync(code, { globals, filename: "<exec>" });
-      stray.clearStrayEntries(pyodide.FS, rootBefore, true);
+      return pyFiles.collectPythonFiles(pyodide, mounted, defaults, rootBefore, lines.join("\n"));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { success: false, output: lines.join("\n"), error: traceback.formatPythonTraceback(message) };
     } finally {
-      stray.clearStrayEntries(pyodide.FS, rootBefore, false);
+      pyFiles.clearStrayEntries(pyodide.FS, rootBefore);
       pyodide.runPython(CLOSE_FIGURES);
       globals.destroy();
     }
-
-    const files = {};
-    const walk = (directory) => {
-      for (const name of pyodide.FS.readdir(directory)) {
-        if (name === "." || name === "..") continue;
-        const fsPath = `${directory}/${name}`;
-        const mode = pyodide.FS.stat(fsPath).mode;
-        if (pyodide.FS.isDir(mode)) walk(fsPath);
-        else if (pyodide.FS.isFile(mode)) {
-          const artifactPath = fsPath.slice(HOME.length);
-          files[artifactPath] = stored(artifactPath, pyodide.FS.readFile(fsPath), request.files[artifactPath]);
-        }
-      }
-    };
-    walk(HOME);
-    return { success: true, output: lines.join("\n"), files };
   }
 
   async function runJavaScript(request) {
-    const files = structuredClone(request.files);
+    const files = jsFiles.createJavaScriptFiles(request.files, defaults);
+    const filename = sandbox.workspacePath(request.path ?? "/sandbox.js");
     const lines = [];
     const print = (...values) =>
       lines.push(values.map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join(" "));
-    const read = (file) => {
-      if (!(file in files)) throw new Error(`ENOENT: file not found: ${file}`);
-      return files[file].content;
-    };
-    const vfs = {
-      read: async (file) => read(file),
-      readJSON: async (file) => JSON.parse(read(file)),
-      write: async (file, value, contentType) => {
-        files[file] = { content: String(value), contentType: contentType ?? types.inferContentTypeFromPath(file) };
-      },
-      writeJSON: async (file, value) => {
-        files[file] = { content: JSON.stringify(value, null, 2), contentType: "application/json" };
-      },
-      list: async () => Object.keys(files),
-      exists: async (file) => file in files,
-      remove: async (file) => delete files[file],
+    const process = {
+      argv: ["node", filename, ...(request.args ?? [])],
+      env: { HOME: sandbox.SANDBOX_HOME },
+      cwd: files.cwd,
+      chdir: files.chdir,
     };
     try {
       const AsyncFunction = (async () => {}).constructor;
-      const value = await new AsyncFunction("vfs", "console", "llm", request.code)(
-        vfs,
+      const value = await new AsyncFunction(
+        "vfs",
+        "console",
+        "llm",
+        "process",
+        "__filename",
+        "__dirname",
+        request.code,
+      )(
+        files.vfs,
         { log: print, info: print, warn: print, error: print },
         (prompt, options) => request.llm(String(prompt), options?.system ?? ""),
+        process,
+        filename,
+        path.posix.dirname(filename),
       );
       if (value !== undefined) print(value);
-      return { success: true, output: lines.join("\n"), files };
+      return { success: true, output: lines.join("\n"), files: files.snapshot() };
     } catch (error) {
       return { success: false, output: lines.join("\n"), error: String(error?.stack ?? error).split("\n    at ")[0] };
     }
@@ -192,7 +144,7 @@ export async function createArtifactRuntime({ load }) {
   return async function execute(args, workspace, llm) {
     const inline = typeof args.code === "string" ? args.code : "";
     const hasCode = inline.trim().length > 0;
-    const scriptPath = hasCode || typeof args.path !== "string" ? undefined : args.path;
+    const scriptPath = hasCode || typeof args.path !== "string" ? undefined : sandbox.normalizeArtifactPath(args.path);
     if (!hasCode && !scriptPath) {
       return {
         outcome: "rejected",

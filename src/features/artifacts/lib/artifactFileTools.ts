@@ -1,5 +1,5 @@
 import { createFileTools, type FileToolsOptions, type WritableFileSource } from "@/shared/lib/file-tools";
-import { normalizeArtifactPath } from "@/shared/lib/sandbox";
+import { normalizeArtifactPath, workspacePath } from "@/shared/lib/sandbox";
 import { artifactRevision, type ArtifactMutation, type RevisionOrigin } from "@/shared/types/artifact";
 import type { Tool, ToolContext, AgentRunContext } from "@/shared/types/chat";
 import type { ArtifactWorkspaceAccess, FileSystemManager } from "./fs";
@@ -72,7 +72,8 @@ export class ArtifactReadWriteManager {
     this.observed(chatId);
   }
 
-  createTools(getFs: (context?: ToolContext) => FileSystemManager | null, options: FileToolsOptions): Tool[] {
+  createTools(getFs: (context?: ToolContext) => FileSystemManager | null, settings: FileToolsOptions): Tool[] {
+    const options = { ...settings, displayPath: workspacePath };
     const requireFs = (context?: ToolContext) => {
       const fs = getFs(context);
       if (!fs) throw new Error("File system not available");
@@ -113,7 +114,7 @@ export class ArtifactReadWriteManager {
                 if (tracked !== normalized && !tracked.startsWith(`${normalized}/`)) continue;
                 if (revision !== (await this.revision(access, tracked))) {
                   throw new Error(
-                    `${tracked} changed since you last read or wrote it. Use ${options.namespace}_read and retry with the current content.`,
+                    `${workspacePath(tracked)} changed since you last read or wrote it. Use ${options.namespace}_read and retry with the current content.`,
                   );
                 }
               }

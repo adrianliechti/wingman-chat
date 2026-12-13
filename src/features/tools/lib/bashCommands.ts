@@ -1,5 +1,5 @@
 import { defineCommand, type Command, type ExecResult, type ResolvedCommandContext } from "just-bash/browser";
-import { bridgeInputPaths, bridgeOutputPath } from "./bridgePaths";
+import { resolveSandboxFile } from "@/shared/lib/sandbox";
 import type { LlmCallOptions } from "./interpreterProtocol";
 import type { scriptToolClient } from "./interpreterRpc";
 
@@ -54,7 +54,7 @@ function stdinText(ctx: ResolvedCommandContext): string {
 
 async function prepareOutput(output: string | undefined, ctx: ResolvedCommandContext): Promise<string | undefined> {
   if (output === undefined) return;
-  const path = bridgeOutputPath(output, ctx.cwd);
+  const path = resolveSandboxFile(output, ctx.cwd);
   if ((await ctx.fs.exists(path)) && (await ctx.fs.stat(path)).isDirectory) {
     throw new Error(`Output path is a directory: ${path}`);
   }
@@ -88,14 +88,12 @@ export function createBashCommands(services: BashServices): Command[] {
       }
       try {
         const input = parsed.rest[0];
-        for (const path of bridgeInputPaths(input, ctx.cwd)) {
-          if (!(await ctx.fs.exists(path))) continue;
-          const bytes = await ctx.fs.readFileBuffer(path);
-          const output = await prepareOutput(parsed.options.get("output"), ctx);
-          const text = await services.ocr(bytes, path, ctx.signal);
-          return await textResult(text, output, ctx);
-        }
-        throw new Error(`cannot read file: ${input}`);
+        const path = resolveSandboxFile(input, ctx.cwd);
+        if (!(await ctx.fs.exists(path))) throw new Error(`cannot read file: ${input}`);
+        const bytes = await ctx.fs.readFileBuffer(path);
+        const output = await prepareOutput(parsed.options.get("output"), ctx);
+        const text = await services.ocr(bytes, path, ctx.signal);
+        return await textResult(text, output, ctx);
       } catch (error) {
         return failure(name, error);
       }

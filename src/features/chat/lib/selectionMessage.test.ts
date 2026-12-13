@@ -15,7 +15,7 @@ describe("buildSelectionEditMessage", () => {
     expect(message.parts[0]).toEqual({ type: "text", content: "Make it shorter" });
     const selection = message.parts[1];
     if (selection.type !== "text") throw new Error("Expected a text part");
-    expect(selection.content).toContain("Selected text in /notes.md (line 3)");
+    expect(selection.content).toContain("Selected text in /home/user/notes.md (line 3)");
     expect(textMetadata(selection).artifactSelection).toEqual({
       path: "/notes.md",
       text: "Quarterly revenue grew.",

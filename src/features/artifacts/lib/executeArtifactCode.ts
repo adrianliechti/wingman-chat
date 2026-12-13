@@ -2,7 +2,7 @@ import type { CodeExecutionRequest, CodeExecutionResult } from "@/features/tools
 import type { ExecuteCodeOptions } from "@/features/tools/lib/workerHost";
 import { mountSkillFiles } from "@/features/tools/lib/skillResourceMount";
 import { formatArtifactValidationIssue } from "@/shared/lib/artifact-validation";
-import { normalizeArtifactPath } from "@/shared/lib/sandbox";
+import { normalizeArtifactPath, workspacePath } from "@/shared/lib/sandbox";
 import { artifactDelta, type ArtifactMutation } from "@/shared/types/artifact";
 import type { ToolContext } from "@/shared/types/chat";
 import type { ArtifactWorkspaceAccess, FileSystemManager } from "./fs";
@@ -57,8 +57,9 @@ export function coerceScriptArgs(value: unknown): string[] | null | undefined {
  */
 function mergeSkillFiles(base: SandboxFiles, skillFiles: SandboxFiles): Set<string> {
   const injected = new Set<string>();
-  for (const [path, file] of Object.entries(skillFiles)) {
-    if (path in base) continue;
+  for (const [rawPath, file] of Object.entries(skillFiles)) {
+    const path = normalizeArtifactPath(rawPath);
+    if (!path || path === "/" || path in base) continue;
     base[path] = file;
     injected.add(path);
   }
@@ -77,8 +78,12 @@ async function validateChangedArtifactFiles(before: SandboxFiles, after: Sandbox
     const previous = before[path];
     if (previous?.content === file.content && previous.contentType === file.contentType) continue;
     const validation = await validateArtifactFile({ path, content: file.content, contentType: file.contentType });
-    report.errors.push(...validation.errors.map((issue) => `${path}: ${formatArtifactValidationIssue(issue)}`));
-    report.warnings.push(...validation.warnings.map((issue) => `${path}: ${formatArtifactValidationIssue(issue)}`));
+    report.errors.push(
+      ...validation.errors.map((issue) => `${workspacePath(path)}: ${formatArtifactValidationIssue(issue)}`),
+    );
+    report.warnings.push(
+      ...validation.warnings.map((issue) => `${workspacePath(path)}: ${formatArtifactValidationIssue(issue)}`),
+    );
   }
   return report;
 }
@@ -166,7 +171,7 @@ export async function executeArtifactCode(options: {
     let script = inlineCode;
     if (!hasCode && path) {
       const file = artifactFiles[path];
-      if (!file) return failure(`Error executing code: file not found: ${path}`);
+      if (!file) return failure(`Error executing code: file not found: ${workspacePath(path)}`);
       script = file.content;
     }
 

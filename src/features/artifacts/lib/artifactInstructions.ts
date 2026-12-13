@@ -52,9 +52,9 @@ export function artifactInstructions(capabilities: ArtifactCapabilities): string
  */
 export const EXECUTE_SCRIPT_DESCRIPTION =
   "Run Python, JavaScript or Bash over the artifact workspace in a sandboxed Web Worker. Pass code with language, " +
-  "or the path of an artifact or selected-skill script. Python and Bash see the workspace under /home/user/: " +
-  "artifact /data/in.csv is data/in.csv from the working directory, or /home/user/data/in.csv; a bare /data/in.csv " +
-  "is outside the workspace. JavaScript uses artifact paths with vfs. There is no host shell, Node, DOM, package " +
+  "or the path of an artifact or selected-skill script. All runtimes start in /home/user/. " +
+  "Use data/in.csv or /home/user/data/in.csv for workspace files and /tmp/ for scratch files. " +
+  "JavaScript uses vfs. There is no host shell, Node, DOM, package " +
   "installation or network. Workspace changes commit when the run succeeds; external tool actions take effect " +
   "when called. Code execution describes the runtimes, libraries, helpers and limits.";
 
@@ -68,5 +68,5 @@ export const ARTIFACTS_OPEN_DESCRIPTION =
   "preview only when the user asks to see them. If opening fails, point the user to the clickable file item.";
 
 export const ARTIFACTS_OPEN_SCHEMA = z.object({
-  path: z.string().min(1).describe("Existing artifact file path, such as /meeting-note.md."),
+  path: z.string().min(1).describe("Existing artifact file path, such as /home/user/meeting-note.md."),
 });

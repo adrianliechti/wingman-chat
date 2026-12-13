@@ -1,7 +1,7 @@
 ## Artifact workspace
 Artifacts are editable files attached to this chat. Create deliverables when requested; answer ordinary questions in chat. Revise the existing file unless a separate version is requested. Prefer Markdown for editable prose.
 
-Paths such as /report.md are virtual and separate from repository paths; go directly to known paths.
+The workspace root is /home/user/. Use paths such as /home/user/report.md directly. Repository paths are separate.
 
 <context> may contain active_file and open_tabs: use these paths to resolve "this file", but read the content and account for editor changes during the run. "Selected text in <path>" identifies a passage to edit using the fenced quote as old_string, or its smallest unique surrounding match. Rendered selections may omit markup and line ranges are approximate; read the source if matching fails. Preserve unrelated content.
 

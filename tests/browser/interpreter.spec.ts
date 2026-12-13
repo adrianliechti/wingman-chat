@@ -504,7 +504,7 @@ return 'script complete';`;
     }, source);
     expect(result.success, result.error).toBe(true);
     expect(result.output).toBe("script complete");
-    const directory = source === "plugin" ? "/skills/acme:test-script/scripts" : "/scripts";
+    const directory = source === "plugin" ? "/home/user/skills/acme:test-script/scripts" : "/home/user/scripts";
     expect(JSON.parse(result.files!["/output.json"].content)).toEqual({
       message: "hello world",
       file: `${directory}/run.js`,
@@ -703,7 +703,7 @@ console.log(await synthesize("Example", "artifact:/output/javascript.wav"));`,
   const [python, bash, javascript, ...failures] = results;
   for (const result of [python, bash, javascript]) expect(result.success, result.error).toBe(true);
   expect(python.output).toBe("Test extraction\n/home/user/output/python.wav");
-  expect(javascript.output).toBe("Test extraction\n/output/javascript.wav");
+  expect(javascript.output).toBe("Test extraction\n/home/user/output/javascript.wav");
   expect(javascript.files?.["/output/python.wav"].content).toMatch(/base64,AQID$/);
   expect(javascript.files?.["/output/bash.txt"].content).toBe("Test extraction");
   expect(javascript.files?.["/output/javascript.wav"].content).toMatch(/base64,AQID$/);
@@ -717,6 +717,118 @@ console.log(await synthesize("Example", "artifact:/output/javascript.wav"));`,
   expect(extractions).toHaveLength(3);
   for (const request of extractions) expect(request).toContain("Content-Type: application/pdf");
   expect(syntheses).toBe(2);
+});
+
+test("all engines share home and workspace files while /tmp lasts for one run", async ({ page }) => {
+  await openFixture(page);
+  const results = await page.evaluate(() =>
+    window.interpreterE2E.runScripts("runtime-homes", [
+      {
+        language: "javascript",
+        code: `const file = vfs.write("tmp/result.txt", "JS");
+vfs.write("/tmp/result.txt", "scratch");
+process.chdir("/tmp");
+if (vfs.read("result.txt") !== "scratch") throw Error("wrong working directory");
+process.chdir("/home/user/tmp");
+if (await (await fetch("result.txt")).text() !== "JS") throw Error("wrong fetch path");
+process.chdir("..");
+console.log(JSON.stringify([process.cwd(), process.env.HOME, process.argv[1], __filename, __dirname, file,
+  vfs.list(), vfs.read("/tmp/result.txt"), await (await fetch("artifact:/tmp/result.txt")).text()]))`,
+      },
+      {
+        language: "python",
+        code: `from pathlib import Path
+assert Path.cwd() == Path.home() == Path("/home/user")
+assert not Path("/tmp/result.txt").exists()
+Path("/tmp/result.txt").write_text("scratch")
+Path("empty").mkdir()
+with (Path.home() / "tmp/result.txt").open("a") as f: f.write("+Python")`,
+      },
+      {
+        language: "bash",
+        code: 'set -e\ntest "$PWD" = /home/user\ntest "$HOME" = "$PWD"\ntest ! -f /tmp/result.txt\nprintf +Bash >> "$HOME/tmp/result.txt"',
+      },
+      {
+        language: "python",
+        code: `from pathlib import Path
+assert not Path("/tmp/result.txt").exists()
+assert not Path("empty").exists()
+print(Path("tmp/result.txt").read_text())`,
+      },
+      {
+        language: "javascript",
+        code: 'return [vfs.exists("/tmp/result.txt"), vfs.read("/home/user/tmp/result.txt"), vfs.read("tmp/result.txt")]',
+      },
+    ]),
+  );
+  for (const result of results) {
+    expect(result.success, result.error).toBe(true);
+    expect(Object.keys(result.files!)).toEqual(["/tmp/result.txt"]);
+  }
+  expect(JSON.parse(results[0].output)).toEqual([
+    "/home/user",
+    "/home/user",
+    "/home/user/sandbox.js",
+    "/home/user/sandbox.js",
+    "/home/user",
+    "/home/user/tmp/result.txt",
+    ["/home/user/tmp/result.txt", "/tmp/result.txt"],
+    "scratch",
+    "JS",
+  ]);
+  expect(results[3].output).toBe("JS+Python+Bash");
+  expect(JSON.parse(results[4].output)).toEqual([false, "JS+Python+Bash", "JS+Python+Bash"]);
+});
+
+test("a conflicting write at the runtime root cannot overwrite a workspace file", async ({ page }) => {
+  await openFixture(page);
+  const results = await page.evaluate(() =>
+    window.interpreterE2E.runScripts(
+      "root-conflicts",
+      [
+        { language: "python", code: 'open("/report.txt", "a").write("extra")' },
+        { language: "bash", code: "printf extra >> /report.txt" },
+        { language: "python", code: 'open("/report.txt", "w").write("first")\nopen("report.txt", "w").write("last")' },
+        { language: "bash", code: "printf first > /new.txt; printf last > new.txt" },
+      ],
+      { "/report.txt": { content: "original" } },
+    ),
+  );
+  for (const result of results) {
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("/home/user/");
+    expect(Object.keys(result.files!)).toEqual(["/report.txt"]);
+    expect(result.files!["/report.txt"].content).toBe("original");
+  }
+});
+
+test("a Python copy that preserves mtime commits changed bytes for every engine", async ({ page }) => {
+  await openFixture(page);
+  const results = await page.evaluate(() =>
+    window.interpreterE2E.runScripts(
+      "preserved-time",
+      [
+        {
+          language: "python",
+          code: `import os, shutil
+from pathlib import Path
+Path("/tmp/source").write_text("modified")
+os.utime("/tmp/source", (1700000000, 1700000000))
+shutil.copy2("/tmp/source", "report.txt")
+print(Path("report.txt").read_text())`,
+        },
+        { language: "bash", code: "cat report.txt" },
+        { language: "javascript", code: 'return vfs.read("report.txt")' },
+        { language: "python", code: 'print(open("report.txt").read())' },
+      ],
+      { "/report.txt": { content: "original" } },
+    ),
+  );
+  for (const result of results) {
+    expect(result.success, result.error).toBe(true);
+    expect(result.output).toBe("modified");
+    expect(result.files!["/report.txt"].content).toBe("modified");
+  }
 });
 
 test("Python changes files and directories between workspace snapshots in a reused worker", async ({ page }) => {
@@ -746,9 +858,7 @@ test("Python changes files and directories between workspace snapshots in a reus
   ]);
 });
 
-test("Python and Bash keep files written at bare artifact paths and discard them after a failure", async ({
-  page,
-}) => {
+test("Python and Bash keep files written at bare artifact paths and discard them after a failure", async ({ page }) => {
   await openFixture(page);
   const results = await page.evaluate(async () => {
     const files = { "/docs/a.md": { content: "one\ntwo\n" } };
@@ -818,7 +928,7 @@ print(json.dumps(outputs))`,
   );
   expect(javascript.success, javascript.error).toBe(true);
   expect(python.success, python.error).toBe(true);
-  expect(JSON.parse(javascript.output)).toEqual(["/reports/Quarter 3-2.png"]);
+  expect(JSON.parse(javascript.output)).toEqual(["/home/user/reports/Quarter 3-2.png"]);
   expect(JSON.parse(python.output)).toEqual(["/home/user/reports/Quarter 3-1.png"]);
   expect(Object.keys(python.files ?? {}).sort()).toEqual([
     "/reports/Quarter 3-1.png",
@@ -845,7 +955,7 @@ return pending.catch((error) => error.message);`,
     });
   });
   expect(result.success, result.error).toBe(true);
-  expect(result.output).toBe("Output parent is a file: /out");
+  expect(result.output).toBe("Output parent is a file: /home/user/out");
   expect(result.files).toEqual({ "/out": { content: "keep this file", contentType: "text/plain" } });
 });
 
@@ -895,10 +1005,12 @@ test("production file tools preserve BOM/CRLF through OPFS and accept their own 
   expect(result.file?.content).toBe("\uFEFFALPHA\r\nbeta\r\n");
   const format = { utf8_bom: true, line_endings: "CRLF" };
   expect(JSON.parse(result.created[0].content).text_format).toEqual(format);
-  expect(JSON.parse(result.edited[0].content).text_formats).toEqual({ "/bom.txt": format });
+  expect(JSON.parse(result.edited[0].content).text_formats).toEqual({ "/home/user/bom.txt": format });
   expect(result.read[0].content).toContain("[UTF-8 BOM: yes; line endings: CRLF]");
   expect(result.listed[0].content).toContain("# 1 files");
-  expect(result.listed[0].content).toContain("/bom.txt");
+  expect(result.listed[0].content).toContain("/home/user/bom.txt");
+  expect(result.read[0].content).toContain("# /home/user/bom.txt");
+  expect(JSON.parse(result.created[0].content).path).toBe("/home/user/bom.txt");
 });
 
 test("Python uses real Pyodide, blocks fetch, writes files, and resets per-run state", async ({ page }) => {

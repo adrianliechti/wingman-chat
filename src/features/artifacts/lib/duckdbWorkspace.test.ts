@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { mountNames } from "./duckdbWorkspace";
+import { mountNames, queryableMountNames } from "./duckdbWorkspace";
 
 describe("mountNames", () => {
+  it("shows a single workspace path per data file to scripts", () => {
+    expect(queryableMountNames(["/chart.svg", "/data/table.csv", "/sample.json"])).toEqual([
+      "/home/user/data/table.csv",
+      "/home/user/sample.json",
+    ]);
+  });
+
   it("mounts every file under its path and unique files under their bare name too", () => {
     expect(mountNames(["/flights.csv", "/data/sales.csv", "/data/sales.parquet"])).toEqual(
       new Map([

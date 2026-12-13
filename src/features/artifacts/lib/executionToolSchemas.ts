@@ -12,7 +12,7 @@ export const SCRIPT_EXECUTION_SCHEMA = z.strictObject({
   path: z
     .string()
     .describe(
-      "Artifact or selected-skill script to run instead of code, such as /analysis.py or /skills/example/scripts/run.sh.",
+      "Artifact or selected-skill script to run instead of code, such as analysis.py or skills/example/scripts/run.sh.",
     )
     .optional(),
   language: z

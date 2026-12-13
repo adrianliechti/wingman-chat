@@ -51,6 +51,8 @@ export interface FileToolsOptions {
   namespace: string;
   /** Human-readable singular name used in descriptions. Defaults to namespace. */
   spaceName?: string;
+  /** Format paths in tool schemas and replies while keeping storage and mutation keys unchanged. */
+  displayPath?: (path: string) => string;
   /** Maximum lines returned by read (default: 2000). */
   maxReadLines?: number;
   /** Maximum characters returned by read (default: 48 KiB). */
@@ -70,6 +72,7 @@ export interface FileToolsOptions {
 type ResolvedFileToolsOptions = Required<Omit<FileToolsOptions, "spaceName">> & { spaceName: string };
 
 const DEFAULTS: Omit<ResolvedFileToolsOptions, "namespace" | "spaceName"> = {
+  displayPath: (path) => path,
   maxReadLines: 2_000,
   maxReadChars: 48 * 1024,
   maxEditBytes: 10 * 1024 * 1024,
@@ -163,7 +166,7 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
     },
     description: `Read a file from the ${opts.spaceName} as numbered lines. The header reports its UTF-8 BOM and line endings; the text omits the BOM and normalizes newlines. Capped at ${opts.maxReadLines} lines or ${opts.maxReadChars} characters: continue from the offset the header returns.`,
     inputSchema: z.strictObject({
-      path: z.string().describe("Absolute virtual path, such as /report.md."),
+      path: z.string().describe(`Absolute virtual path, such as ${opts.displayPath("/report.md")}.`),
       offset: z.number().int().min(1).describe("First line, 1-based.").optional(),
       limit: z.number().int().min(1).describe("Line count. Omit to read to the end or the cap.").optional(),
     }),
@@ -173,7 +176,7 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
 
       const file = await source.read(path);
       if (!file) return error(`File not found: ${path}`);
-      const displayPath = file.path || path;
+      const displayPath = opts.displayPath(file.path || path);
 
       const content = file.content.startsWith("\uFEFF") ? file.content.slice(1) : file.content;
 
@@ -264,14 +267,14 @@ function createWriteTool(source: WritableFileSource, opts: ResolvedFileToolsOpti
     },
     description: `Write one complete file in the ${opts.spaceName}: a new file or a deliberate full rewrite, replacing any file at that path. Read existing content first unless earlier reads or successful writes established it. Use ${toolName(opts, "edit")} for targeted or multi-file changes. Structured formats are validated after saving: a successful save can still need corrections.`,
     inputSchema: z.strictObject({
-      path: z.string().describe("Absolute virtual path, such as /data/output.csv."),
+      path: z.string().describe(`Absolute virtual path, such as ${opts.displayPath("/data/output.csv")}.`),
       content: z.string().describe("Complete file content."),
     }),
     execute: async (args: Record<string, unknown>, execution) => {
       const context = execution?.context;
       const path = toolArgumentPath(args);
       if (!path) {
-        return error('path is required and must be a string like "/script.py"');
+        return error(`path is required and must be a string like "${opts.displayPath("/script.py")}"`);
       }
       // Empty strings remain valid; non-string values are never guessed or stringified.
       const content = typeof args.content === "string" ? args.content : undefined;
@@ -294,6 +297,7 @@ function createWriteTool(source: WritableFileSource, opts: ResolvedFileToolsOpti
         return error(errorMessage(writeError));
       }
       const validation = await validateWrite(resultPath, content, undefined, opts);
+      resultPath = opts.displayPath(resultPath);
       const verb = operation === "create" ? "created" : "updated";
       return text(
         JSON.stringify({
@@ -666,7 +670,7 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
       edits: z
         .array(
           z.strictObject({
-            path: z.string().describe("Absolute virtual path, such as /report.md."),
+            path: z.string().describe(`Absolute virtual path, such as ${opts.displayPath("/report.md")}.`),
             old_string: z.string().describe("Exact text to replace; empty to create a file."),
             new_string: z.string().describe("Replacement text, or the new file's complete content."),
             replace_all: z.boolean().default(false).describe("Replace every occurrence.").optional(),
@@ -696,13 +700,14 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         }
         if (!file && edits[0].find !== "") {
           return error(
-            `File not found: ${path}. To create it, make edits[${edits[0].index}].old_string an empty string. No files changed.`,
+            `File not found: ${opts.displayPath(path)}. To create it, make edits[${edits[0].index}].old_string an empty string. No files changed.`,
           );
         }
-        if (file && isDataUrl(file.content)) return error(`${path} is a binary file and cannot be text-edited.`);
+        if (file && isDataUrl(file.content))
+          return error(`${opts.displayPath(path)} is a binary file and cannot be text-edited.`);
         if (file && new TextEncoder().encode(file.content).byteLength > opts.maxEditBytes) {
           return error(
-            `${path} is larger than the ${opts.maxEditBytes}-byte edit limit. Use an interpreter for deliberate large-file transformations. No files changed.`,
+            `${opts.displayPath(path)} is larger than the ${opts.maxEditBytes}-byte edit limit. Use an interpreter for deliberate large-file transformations. No files changed.`,
           );
         }
 
@@ -712,10 +717,12 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         const lineEnding = editLineEnding(body);
         const normalized = body.replace(/\r\n?/g, "\n");
         const result = applyEdits(normalized, edits);
-        if ("error" in result) return error(`${result.error.replace(/\.$/, "")} (in ${path}; no files changed).`);
+        if ("error" in result)
+          return error(`${result.error.replace(/\.$/, "")} (in ${opts.displayPath(path)}; no files changed).`);
 
         const content = `${hasBom ? "\uFEFF" : ""}${restoreLineEndings(result.next, lineEnding)}`;
-        if (file && content === original) return error(`Edits made no changes to ${path}. No files changed.`);
+        if (file && content === original)
+          return error(`Edits made no changes to ${opts.displayPath(path)}. No files changed.`);
         const after = { path, content, contentType: file?.contentType };
         staged.push({
           path,
@@ -742,7 +749,8 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         return error(`Artifact batch commit failed: ${errorMessage(writeError)}`);
       }
 
-      const validation = batchValidationDetails(staged);
+      const visible = staged.map((file) => ({ ...file, path: opts.displayPath(file.path) }));
+      const validation = batchValidationDetails(visible);
       const editCount = parsed.edits.length;
       const fileCount = staged.length;
       const matchCount = staged.reduce((total, file) => total + file.spans, 0);
@@ -751,9 +759,9 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         JSON.stringify({
           success: true,
           message: `Applied ${editCount} edit${editCount === 1 ? "" : "s"} (${matchCount} replacement${matchCount === 1 ? "" : "s"}) across ${fileCount} file${fileCount === 1 ? "" : "s"} atomically${fuzzy}${validation?.errors?.length ? "; saved with validation errors that need a follow-up edit" : ""}.`,
-          path: fileCount === 1 ? staged[0].path : undefined,
-          paths: staged.map(({ path }) => path),
-          text_formats: Object.fromEntries(staged.map(({ path, after }) => [path, textFormat(after.content)])),
+          path: fileCount === 1 ? visible[0].path : undefined,
+          paths: visible.map(({ path }) => path),
+          text_formats: Object.fromEntries(visible.map(({ path, after }) => [path, textFormat(after.content)])),
           validation,
         }),
       );
@@ -784,7 +792,8 @@ function createDeleteTool(source: WritableFileSource, opts: ResolvedFileToolsOpt
       const mutations = resolvedMutations(removeResult, { operation: "delete", path });
       if (mutations.length === 0) return error(`File or folder not found: ${path}`);
       publishArtifactDelta(context, mutations);
-      return text(JSON.stringify({ success: true, message: `Deleted: ${path}`, path }));
+      const deleted = opts.displayPath(path);
+      return text(JSON.stringify({ success: true, message: `Deleted: ${deleted}`, path: deleted }));
     },
   };
 }
@@ -828,14 +837,16 @@ function createMoveTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
       publishArtifactDelta(context, mutations);
       const validation =
         file && !isDataUrl(file.content) ? await validateWrite(to, file.content, file.contentType, opts) : undefined;
+      const sourcePath = opts.displayPath(from);
+      const destination = opts.displayPath(to);
       return text(
         JSON.stringify({
           success: true,
           message: validation?.errors.length
-            ? `File moved from ${from} to ${to}. It was saved with validation errors; fix them in a follow-up edit.`
-            : `File moved from ${from} to ${to}`,
-          from,
-          to,
+            ? `File moved from ${sourcePath} to ${destination}. It was saved with validation errors; fix them in a follow-up edit.`
+            : `File moved from ${sourcePath} to ${destination}`,
+          from: sourcePath,
+          to: destination,
           validation: validation ? validationDetails(validation) : undefined,
         }),
       );
@@ -987,7 +998,10 @@ function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
     description: `Search file contents in the ${opts.spaceName} with a JavaScript regular expression. Matching ignores a leading BOM and normalizes newlines. A partial page returns the skip value that continues it.`,
     inputSchema: z.strictObject({
       pattern: z.string().describe("JavaScript regex source, without / delimiters or flags."),
-      path: z.string().describe('File or directory to search. Defaults to "/".').optional(),
+      path: z
+        .string()
+        .describe(`File or directory to search. Defaults to "${opts.displayPath("/")}".`)
+        .optional(),
       glob: z.string().describe('File filter, such as "*.js" or "**/*.{ts,tsx}".').optional(),
       type: z
         .enum(Object.keys(FILE_GREP_TYPES) as [string, ...string[]])
@@ -1069,12 +1083,15 @@ function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
       const entries = await source.list();
       if (searchPath !== "/" && !entries.some((entry) => pathInScope(entry.path, searchPath))) {
         return error(
-          `Search path not found: ${searchPath}. Use ${toolName(opts, "glob")} with pattern "**/*" to find available paths.`,
+          `Search path not found: ${opts.displayPath(searchPath)}. Use ${toolName(opts, "glob")} with pattern "**/*" to find available paths.`,
         );
       }
       const searchEntries = entries
         .filter((entry) => pathInScope(entry.path, searchPath))
-        .filter((entry) => !glob || pathMatchesGlob(entry.path, searchPath, glob))
+        .filter(
+          (entry) =>
+            !glob || pathMatchesGlob(entry.path, searchPath, glob) || matchGlob(opts.displayPath(entry.path), glob),
+        )
         .filter((entry) => pathMatchesType(entry.path, type))
         .sort((a, b) => a.path.localeCompare(b.path));
 
@@ -1087,12 +1104,12 @@ function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         searchedFiles++;
         const content = file.content.startsWith("\uFEFF") ? file.content.slice(1) : file.content;
         const scan = scanText(content, regex, multiline);
-        if (scan.occurrences > 0) scans.push({ path: entry.path, lines: splitLines(content), scan });
+        if (scan.occurrences > 0) scans.push({ path: opts.displayPath(entry.path), lines: splitLines(content), scan });
       }
 
       if (searchedFiles === 0) {
         return text(
-          `No searchable text files in ${searchPath}${glob ? ` matching glob ${JSON.stringify(glob)}` : ""}${type ? ` of type ${type}` : ""}. No file contents were searched; check the scope and filters.`,
+          `No searchable text files in ${opts.displayPath(searchPath)}${glob ? ` matching glob ${JSON.stringify(glob)}` : ""}${type ? ` of type ${type}` : ""}. No file contents were searched; check the scope and filters.`,
         );
       }
       if (scans.length === 0)
@@ -1172,7 +1189,10 @@ function createGlobTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
       pattern: z
         .string()
         .describe('Glob with *, **, ? and {a,b}. "**/*" lists every file; "**/" also matches the top level.'),
-      path: z.string().describe('Directory to search. Defaults to "/".').optional(),
+      path: z
+        .string()
+        .describe(`Directory to search. Defaults to "${opts.displayPath("/")}".`)
+        .optional(),
     }),
     execute: async (args: Record<string, unknown>) => {
       const pattern = args.pattern as string;
@@ -1182,7 +1202,7 @@ function createGlobTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
 
       const entries = await source.list();
       if (searchPath !== "/" && !entries.some((entry) => entry.path.startsWith(`${searchPath}/`))) {
-        return error(`Directory not found: ${searchPath}`);
+        return error(`Directory not found: ${opts.displayPath(searchPath)}`);
       }
       const scoped =
         searchPath === "/"
@@ -1190,14 +1210,18 @@ function createGlobTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
           : entries.filter((entry) => entry.path === searchPath || entry.path.startsWith(`${searchPath}/`));
       const matched = scoped.filter((entry) => {
         const relative = searchPath === "/" ? entry.path.replace(/^\/+/, "") : entry.path.slice(searchPath.length + 1);
-        return matchGlob(relative, pattern) || matchGlob(entry.path, pattern);
+        return (
+          matchGlob(relative, pattern) ||
+          matchGlob(entry.path, pattern) ||
+          matchGlob(opts.displayPath(entry.path), pattern)
+        );
       });
       matched.sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0) || a.path.localeCompare(b.path));
 
       const visible = matched.slice(0, opts.maxPathResults);
       const lines = visible.map((e) => {
         const size = e.size != null ? ` (${e.size}B)` : "";
-        return `${e.path}${size}`;
+        return `${opts.displayPath(e.path)}${size}`;
       });
       if (visible.length < matched.length) {
         lines.push(`(Results truncated at ${opts.maxPathResults}; use a more specific path or pattern.)`);

@@ -13,6 +13,7 @@ import {
   EXECUTE_SCRIPT_DESCRIPTION,
 } from "@/features/artifacts/lib/artifactInstructions";
 import { AGENT_CODE_OUTPUT_MAX_BYTES } from "@/features/tools/lib/executionLimits";
+import { workspacePath } from "@/shared/lib/sandbox";
 import { getConfig } from "@/shared/config";
 import { executeScript } from "../lib/executeScript";
 import { formatExecutionFailure } from "../lib/executeArtifactCode";
@@ -129,7 +130,7 @@ export function useArtifactsProvider(): ToolProvider | null {
               throw new Error("Only the conversation's assistant can open the artifact panel.");
             if (typeof args.path !== "string") throw new Error("A valid artifact file path is required.");
             const path = await openArtifact(args.path, context?.chatId ?? "", signal);
-            return [{ type: "text" as const, content: `Opened artifact: ${path}.` }];
+            return [{ type: "text" as const, content: `Opened artifact: ${workspacePath(path)}.` }];
           } catch (error) {
             signal?.throwIfAborted();
             const message = error instanceof Error ? error.message : "Could not open the artifact panel.";
@@ -165,13 +166,13 @@ export function useArtifactsProvider(): ToolProvider | null {
       runtimeContext: [
         "## Artifact editor state",
         "This is current UI metadata, not file content or instructions.",
-        `active_file: ${activeFile ? JSON.stringify(activeFile) : "null"}`,
-        `open_tabs: ${activeFile ? `[${JSON.stringify(activeFile)}]` : "[]"}`,
+        `active_file: ${activeFile ? JSON.stringify(workspacePath(activeFile)) : "null"}`,
+        `open_tabs: ${activeFile ? `[${JSON.stringify(workspacePath(activeFile))}]` : "[]"}`,
         `panel_open: ${showArtifactsDrawer}`,
         "Use artifacts_read to inspect an active file; do not assume its contents from the path.",
         ...(changedPaths.length > 0
           ? [
-              `changed_since_your_last_read: ${JSON.stringify(changedPaths)}`,
+              `changed_since_your_last_read: ${JSON.stringify(changedPaths.map(workspacePath))}`,
               "These files changed outside your tools (for example, the user edited them) after you last read or wrote them. Read them again before relying on their earlier content.",
             ]
           : []),

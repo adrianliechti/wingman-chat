@@ -1,5 +1,6 @@
 /** A consumer owns its worker, file namespace and connections for exactly its lifetime. */
 import type { AsyncDuckDB, AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
+import { workspacePath } from "@/shared/lib/sandbox";
 import { withAbort } from "@/shared/lib/abortSignals";
 import { DuckDbRuntime, runDuckDbQuery } from "@/shared/lib/duckdb";
 import type { DuckDbQueryResult } from "@/shared/lib/duckdbResult";
@@ -25,9 +26,9 @@ export function mountNames(paths: string[]): Map<string, string[]> {
   return names;
 }
 
-/** Every name SQL can address right now, for the model's runtime context. */
+/** Report each queryable file once, using the path returned by file tools. */
 export function queryableMountNames(paths: string[]): string[] {
-  return [...mountNames(paths.filter(isDataPath)).values()].flat().sort();
+  return paths.filter(isDataPath).map(workspacePath).sort();
 }
 
 export interface DuckDbWorkspaceHost {
@@ -99,7 +100,7 @@ export function createDuckDbWorkspace(
     for (const [path, names] of wanted) {
       const file = options.snapshot?.file ?? (await getArtifactNativeFile(fs.chatId, path));
       if (!file) continue;
-      for (const name of names) {
+      for (const name of [workspacePath(path), ...names]) {
         runtime.signal.throwIfAborted();
         await db.registerFileHandle(name, file, DuckDBDataProtocol.BROWSER_FILEREADER, true);
         runtime.signal.throwIfAborted();
@@ -149,7 +150,8 @@ export function createDuckDbWorkspace(
     files: () =>
       command(async (db) => {
         await refresh(db);
-        return [...registered].sort();
+        // Preserve the preview API's relative names and unique basename aliases.
+        return [...registered].filter((name) => !name.startsWith("/")).sort();
       }),
     dispose: () => runtime.dispose(),
   };

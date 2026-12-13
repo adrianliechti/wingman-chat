@@ -135,7 +135,9 @@ describe("artifacts_open", () => {
   });
   it("opens a normalized existing path explicitly and repeated calls do not toggle or write", async () => {
     expectClosed();
-    expect(await open(" /home/user/./note.md ")).toEqual([{ type: "text", content: "Opened artifact: /note.md." }]);
+    expect(await open(" /home/user/./note.md ")).toEqual([
+      { type: "text", content: "Opened artifact: /home/user/note.md." },
+    ]);
     await open();
     expect(artifacts.activeFile).toBe("/note.md");
     expect(artifacts.showArtifactsDrawer).toBe(true);
@@ -188,7 +190,7 @@ describe("artifacts_open", () => {
       { type: "text", content: JSON.stringify({ error: "The originating chat is no longer active." }) },
     ]);
     expectClosed();
-    expect(await open()).toEqual([{ type: "text", content: "Opened artifact: /note.md." }]);
+    expect(await open()).toEqual([{ type: "text", content: "Opened artifact: /home/user/note.md." }]);
   });
   it("does not open after navigation away and back during a file check", async () => {
     const original = artifacts.fs;

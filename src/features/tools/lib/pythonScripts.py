@@ -11,7 +11,7 @@ from pyodide.code import eval_code_async as _script_eval
 
 def _wingman_script_sources(code, filename):
     """Inspect reachable workspace modules without importing or executing them."""
-    home = _ScriptPath("/home/user")
+    home = _ScriptPath.home()
     entry = _ScriptPath(filename) if filename else home / "<exec>"
     roots = list(dict.fromkeys([entry.parent, home]))
     sources = []
@@ -75,7 +75,7 @@ def _wingman_script_sources(code, filename):
 
 def _wingman_script_scope(filename, args_json):
     """Provide normal script metadata while keeping file I/O rooted in the workspace."""
-    home = "/home/user"
+    home = str(_ScriptPath.home())
     previous_main = _script_sys.modules.get("__main__")
     previous_argv = _script_sys.argv
     previous_path = _script_sys.path
