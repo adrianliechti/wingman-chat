@@ -184,6 +184,7 @@ function displaySkillTool(
   return {
     name: tool.name,
     script: true,
+    parallel: true,
     description: resource
       ? "Read one bundled resource of an available skill, including scripts, references and assets. skill is the exact listed skill name; path is relative to its root, such as scripts/check.py, not the /home/user/skills/... interpreter mount path. Use paths returned by load_skill. Returns content and encoding (utf8 or base64). For editing personal library resources, read with list_skills({name, path}) instead."
       : tool.description,

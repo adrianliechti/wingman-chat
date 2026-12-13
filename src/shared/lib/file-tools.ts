@@ -221,6 +221,7 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
     : "";
   return {
     name: toolName(opts, "read"),
+    parallel: true,
     display: {
       header: (args, state) => ({
         icon: FileText,
@@ -1128,6 +1129,7 @@ function fileSearchPreview(args: Record<string, unknown> | null): string | null 
 function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptions): Tool {
   return {
     name: toolName(opts, "grep"),
+    parallel: true,
     display: {
       header: (args, state) => ({
         icon: Search,
@@ -1304,6 +1306,7 @@ function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
 function createGlobTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptions): Tool {
   return {
     name: toolName(opts, "glob"),
+    parallel: true,
     display: {
       header: (args, state) => ({
         icon: FileSearch,

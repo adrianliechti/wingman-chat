@@ -42,6 +42,7 @@ import { aiDebug, isIntermediateToolTurn } from "./aiStream";
 import { getErrorInfo, isAbortError } from "./errors";
 import { aiTelemetry } from "./otel";
 import { packGatewayReasoning, readGatewayReasoning } from "./reasoning";
+import { createToolScheduler } from "./toolScheduler";
 
 type AgentRunStatus = "completed" | "interrupted" | "aborted" | "failed";
 
@@ -330,6 +331,9 @@ export async function* streamRun(
         if (mutations?.length) sidecar.result(call.toolCallId, { meta: { artifactDelta: artifactDelta(mutations) } });
       },
     };
+    // Lookups overlap; other calls keep the model's call order, so a script sees
+    // a copy, image or MCP change requested before it in the same turn.
+    const schedule = createToolScheduler();
     const nativeTools = tools
       .filter((tool) => !tool.subagent)
       .map((tool) =>
@@ -350,7 +354,7 @@ export async function* streamRun(
             sidecar.result(call.id, { meta });
             hooks.onToolMeta?.(call.id, { ...meta });
           };
-          const output = await tool.execute(input as Record<string, unknown>, {
+          const options: Parameters<Tool["execute"]>[1] = {
             ...execution,
             toolCallId: call.id,
             abortSignal: signal,
@@ -369,7 +373,12 @@ export async function* streamRun(
                 error = next;
               },
             },
-          });
+          };
+          const output = await schedule(
+            tool.parallel === true,
+            async () => tool.execute(input as Record<string, unknown>, options),
+            signal,
+          );
           signal.throwIfAborted();
           // TanStack emits its error response when execution throws; restore
           // the tool's rich details as native content in the displayed transcript.

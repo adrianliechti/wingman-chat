@@ -422,6 +422,8 @@ export class MCPClient implements ToolProvider {
       inputSchema,
       ...presentation,
       title,
+      // The built-in internet server only searches and reads.
+      parallel: this.id === "internet" || tool.annotations?.readOnlyHint === true,
       script: {
         outputSchema: tool.outputSchema,
         execute: async (args, context) => {

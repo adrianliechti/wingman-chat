@@ -146,6 +146,9 @@ export type Tool = Omit<WorkspaceTool, "inputSchema"> & {
       };
   title?: string;
   icon?: string;
+  /** Safe to overlap with neighbouring parallel calls of the same turn: lookups, and
+   * writes that no later call can depend on. Other calls run one at a time in call order. */
+  parallel?: boolean;
   /** Chat uses a native defineAgent; execute remains the realtime tool boundary. */
   subagent?: {
     /** Defaults to the caller's model. */

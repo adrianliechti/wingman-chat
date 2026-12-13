@@ -60,6 +60,7 @@ export function useSkillBuilderProvider(): ToolProvider {
     const tools: Tool[] = [
       {
         name: "list_skills",
+        parallel: true,
         display: {
           header: (args, state) => ({
             icon: FileText,
