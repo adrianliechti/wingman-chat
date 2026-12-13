@@ -16,6 +16,7 @@ import { useAudioDevices } from "@/shell/hooks/useAudioDevices";
 import type { VoiceContextType } from "./VoiceContext";
 import { VoiceContext } from "./VoiceContext";
 import { resolveModel } from "@/shared/lib/modelSelection";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 
 interface VoiceProviderProps {
   children: React.ReactNode;
@@ -33,7 +34,7 @@ export function VoiceProvider({ children }: VoiceProviderProps) {
   const [audioLevel, setAudioLevel] = useState(0);
   const lastLevelUpdateRef = useRef(0);
   const config = getConfig();
-  const isAvailable = !!config.voice;
+  const isAvailable = !!useModelFeatures().voice;
   const { addMessage, ensureChat, setVoiceToolCall, requestElicitation } = useChatActions();
   const { models, model, setModel } = useChatModel();
   const { chatId } = useChatList();
@@ -212,17 +213,16 @@ export function VoiceProvider({ children }: VoiceProviderProps) {
     const session = { chatId: chatId ?? null, inputDeviceId, outputDeviceId };
     sessionRef.current = session;
     const isCurrent = () => sessionRef.current === session;
-    const voiceModel = config.voice?.model;
     // Realtime transcription has its own model contract; file STT models
     // (including non-OpenAI providers) are not interchangeable with it.
-    const transcribeModel = config.voice?.transcriber;
+    const transcribeModel = config.voice.transcriber;
     try {
       setIsConnecting(true);
       const { chat: sessionChat } = await ensureChat();
       if (!isCurrent()) return;
       session.chatId = sessionChat.id;
       voiceChatIdRef.current = sessionChat.id;
-      const realtimeModel = await resolveModel(voiceModel, "realtime");
+      const realtimeModel = await resolveModel("voice");
       if (!isCurrent()) return;
       const tools = chatTools();
       const instructions = chatInstructions();
@@ -274,8 +274,7 @@ export function VoiceProvider({ children }: VoiceProviderProps) {
     chatTools,
     underlyingModelId,
     start,
-    config.voice?.model,
-    config.voice?.transcriber,
+    config.voice.transcriber,
     inputDeviceId,
     outputDeviceId,
   ]);

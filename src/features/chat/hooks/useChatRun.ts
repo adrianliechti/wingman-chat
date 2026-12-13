@@ -17,7 +17,7 @@ import { RunSidecar, approvalTools } from "@/shared/lib/agent";
 import { streamChatWithUiRepair } from "../lib/inlineUiRepair";
 import { getErrorInfo, isAbortError } from "@/shared/lib/errors";
 import { artifactRefPart, isUserPrompt, messageText, textMetadata, updateToolResultMeta } from "@/shared/lib/messages";
-import { compactThreshold } from "@/shared/lib/models";
+import { compactThreshold, modelSupportsVision } from "@/shared/lib/models";
 import { beginChatBackupPause, finishChatBackupPause, finishStoppedChatBackups } from "@/shared/lib/chatBackupActivity";
 import { notify } from "@/shared/lib/notify";
 import { captureRequestContext } from "@/shared/lib/requestContext";
@@ -55,7 +55,6 @@ interface Options {
   threadId: string;
   chatIdRef: RefObject<string | null>;
   fsRef: RefObject<FileSystemManager | null>;
-  artifactsEnabled: boolean;
   getChat: (id: string) => Chat | undefined;
   loadChat: (id: string) => Promise<Chat>;
   updateChat: ChatStore["updateChat"];
@@ -74,7 +73,6 @@ export function useChatRun({
   threadId,
   chatIdRef,
   fsRef,
-  artifactsEnabled,
   getChat,
   loadChat,
   updateChat,
@@ -153,7 +151,7 @@ export function useChatRun({
       const memory = chatMemory();
       const releaseMemory = memory ? beginMemoryRun(memory) : undefined;
       const active = () => chatIdRef.current === id && !signal?.aborted;
-      const runFs = artifactsEnabled ? resolveArtifactFileSystem(fsRef.current, id) : null;
+      const runFs = resolveArtifactFileSystem(fsRef.current, id);
       const startLength = conversation.length;
       const releaseBackup = beginChatBackupPause(id);
       try {
@@ -236,7 +234,7 @@ export function useChatRun({
               : [],
           options: { effort: model.effort, summary: model.summary, verbosity: model.verbosity, signal },
           prepareMessages: (messages, runSignal) =>
-            loadAttachments(prepareChatMessages(messages, requestContext), runSignal),
+            loadAttachments(prepareChatMessages(messages, requestContext, modelSupportsVision(model)), runSignal),
           createToolContext: (call, execution) => ({
             chatId: id,
             skillFiles: skills?.loadFiles ?? (async () => ({})),
@@ -275,7 +273,6 @@ export function useChatRun({
       model,
       chatIdRef,
       chatMemory,
-      artifactsEnabled,
       fsRef,
       chatTools,
       chatRuntimeContext,

@@ -46,6 +46,9 @@ func loadConfigFiles(cfg *Config) {
 	loadBackup(cfg)
 	loadYAMLPtr("chat.yaml", &cfg.Chat)
 	loadYAMLPtr("translator.yaml", &cfg.Translator)
+	loadYAMLPtr("tts.yaml", &cfg.TTS)
+	loadYAMLPtr("stt.yaml", &cfg.STT)
+	loadYAMLPtr("voice.yaml", &cfg.Voice)
 	loadYAMLPtr("vision.yaml", &cfg.Vision)
 	loadYAMLPtr("text.yaml", &cfg.Text)
 	loadYAMLPtr("extractor.yaml", &cfg.Extractor)
@@ -108,41 +111,17 @@ func loadLinks(cfg *Config) {
 }
 
 func applyEnvOverrides(cfg *Config) {
-	withFeature("TTS_ENABLED", &cfg.TTS, func(t *TTS) {
-		envOverride("TTS_MODEL", &t.Model)
-	})
-
-	withFeature("STT_ENABLED", &cfg.STT, func(t *STT) {
-		envOverride("STT_MODEL", &t.Model)
-	})
-
-	withFeature("VOICE_ENABLED", &cfg.Voice, func(v *Voice) {
-		envOverride("VOICE_MODEL", &v.Model)
-		envOverride("VOICE_TRANSCRIBER", &v.Transcriber)
-	})
-
-	withFeature("VISION_ENABLED", &cfg.Vision, nil)
-
-	withFeature("RENDERER_ENABLED", &cfg.Renderer, func(r *Renderer) {
-		envOverride("RENDERER_MODEL", &r.Model)
-		envOverride("RENDERER_DISCLAIMER", &r.Disclaimer)
-		if envBool("RENDERER_ELICITATION") {
-			r.Elicitation = true
-		}
-	})
-
-	withFeature("ARTIFACTS_ENABLED", &cfg.Artifacts, nil)
-
-	withFeature("REPOSITORY_ENABLED", &cfg.Repository, func(r *Repository) {
-		envOverride("REPOSITORY_EMBEDDER", &r.Embedder)
-		envOverride("REPOSITORY_EXTRACTOR", &r.Extractor)
-	})
-
-	withFeature("MEMORY_ENABLED", &cfg.Memory, nil)
-
-	withFeature("EXTRACTOR_ENABLED", &cfg.Extractor, func(e *Extractor) {
-		envOverride("EXTRACTOR_MODEL", &e.Model)
-	})
+	// Image generation, speech, transcription and voice follow the model
+	// catalog, and artifacts, repository files, extraction and memory are always
+	// on, so there are no enable flags for them. These only choose defaults.
+	withSetting("TTS_MODEL", &cfg.TTS, func(t *TTS, v string) { t.Model = v })
+	withSetting("STT_MODEL", &cfg.STT, func(s *STT, v string) { s.Model = v })
+	withSetting("VOICE_MODEL", &cfg.Voice, func(c *Voice, v string) { c.Model = v })
+	withSetting("VOICE_TRANSCRIBER", &cfg.Voice, func(c *Voice, v string) { c.Transcriber = v })
+	withSetting("RENDERER_MODEL", &cfg.Renderer, func(r *Renderer, v string) { r.Model = v })
+	withSetting("RENDERER_DISCLAIMER", &cfg.Renderer, func(r *Renderer, v string) { r.Disclaimer = v })
+	withSetting("RENDERER_ELICITATION", &cfg.Renderer, func(r *Renderer, v string) { r.Elicitation = v == "true" })
+	withSetting("REPOSITORY_EMBEDDER", &cfg.Repository, func(r *Repository, v string) { r.Embedder = v })
 
 	withFeature("TRANSLATOR_ENABLED", &cfg.Translator, func(t *Translator) {
 		envOverride("TRANSLATOR_MODEL", &t.Model)
@@ -276,6 +255,18 @@ func withFeature[T any](key string, target **T, configure func(*T)) {
 	if configure != nil {
 		configure(*target)
 	}
+}
+
+// withSetting applies a non-empty env var to a settings section, creating the
+// section when needed.
+func withSetting[T any](key string, target **T, apply func(*T, string)) {
+	value := os.Getenv(key)
+	if value == "" {
+		return
+	}
+
+	*target = ensurePtr(*target)
+	apply(*target, value)
 }
 
 func ensurePtr[T any](p *T) *T {

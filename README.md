@@ -457,20 +457,39 @@ a plugin preserves endpoint logins; clearing browser site data removes them.
   information only. Supports both Agent Plugin archives (`skills/{name}/SKILL.md`) and standalone
   skill-folder archives (`SKILL.md` at the archive root).
 
-**Feature flags** (set to `true` to enable; most accept companion `*_MODEL` overrides)
+**Model-backed features** follow the gateway's model list (`/v1/models`); there is no switch for
+them. Each turns on when the list has a model of its kind, and an optional variable picks the model:
+
+| Feature | Needs a model of type | Default model |
+| --- | --- | --- |
+| Image generation in chat, the `render` helper | `renderer` that makes images | `RENDERER_MODEL` |
+| Canvas page | `renderer`, or a music `synthesizer` | `RENDERER_MODEL` |
+| Read aloud, the `synthesize` helper | `synthesizer` that speaks | `TTS_MODEL` |
+| Dictation, the `transcribe` helper | `transcriber` | `STT_MODEL` |
+| Voice conversations, the voice agent type | conversational `realtime` | `VOICE_MODEL` (`VOICE_TRANSCRIBER` for live transcripts) |
+
+Without a default, the first model of the kind is used. A default the list does not contain turns
+the feature off rather than falling back to another model. `RENDERER_DISCLAIMER` and
+`RENDERER_ELICITATION` still configure image generation, and `tts.yaml`, `stt.yaml`, `voice.yaml`
+and `renderer.yaml` hold the same settings. Artifacts, agent files, document extraction and
+per-agent memory are always available; `REPOSITORY_EMBEDDER` picks the embedding model for agent
+files. Images reach every chat model except known text-only families (such as `gpt-oss`); set
+`supportsVision` on a model in `models.yaml` to decide for a deployment alias. A model that does not
+accept images gets a note instead, and the image stays in the workspace for the `vision` helper.
+
+**Deployment settings**
 
 - `BACKUP_PROVIDER` — `local` (default) or `onedrive`. Local uses ZIP backup controls; OneDrive enables online backup. Configure the same setting with `provider` in `backup.yaml`, which also accepts an optional `auth` block (same fields as in `drives.yaml`) for an On-Behalf-Of exchange. Backup does not use `drives.yaml`. See [backup configuration](docs/backup.md#choose-a-provider) for authentication, concurrency, and migration details. OneDrive requires no persistent or shared volume.
-- `VISION_ENABLED`, `VOICE_ENABLED`, `TTS_ENABLED`, `STT_ENABLED`
-- `RENDERER_ENABLED`, `ARTIFACTS_ENABLED`, `REPOSITORY_ENABLED`, `MEMORY_ENABLED`
-- `EXTRACTOR_ENABLED`, `TRANSLATOR_ENABLED`, `TELEMETRY_ENABLED` (`TELEMETRY_NAME` — the OpenTelemetry `service.name`, default `wingman-chat`)
+- `TRANSLATOR_ENABLED` (`TRANSLATOR_MODEL`) — the Translate page
+- `TELEMETRY_ENABLED` (`TELEMETRY_NAME` — the OpenTelemetry `service.name`, default `wingman-chat`)
 - `CHAT_RETENTION_DAYS`, `CHAT_INSTRUCTIONS`, `CHAT_SUMMARIZER`, `CHAT_OPTIMIZER`
 - `CHAT_MODEL` (`CHAT_EFFORT`) — the model every new chat starts on; the reset next to the model picker returns to it. `chat.yaml` also accepts `verbosity`
 - `CHAT_COMPACTION_ENABLED` (`CHAT_COMPACTION_THRESHOLD` — deployment-wide ceiling on the estimated-token budget before older turns are summarized; per-model/family values apply below it)
 
 YAML files loaded from the working directory (when present) configure models, tools, drives,
 backgrounds, account menu links, and per-feature settings: `models.yaml`, `tools.yaml`, `drives.yaml`, `links.yaml`,
-`backgrounds.yaml`, `backup.yaml`, `chat.yaml`, `translator.yaml`, `vision.yaml`, `text.yaml`,
-`extractor.yaml`, `renderer.yaml`, `repository.yaml`.
+`backgrounds.yaml`, `backup.yaml`, `chat.yaml`, `translator.yaml`, `tts.yaml`, `stt.yaml`, `voice.yaml`,
+`vision.yaml`, `text.yaml`, `extractor.yaml`, `renderer.yaml`, `repository.yaml`.
 
 In `drives.yaml`, the OBO `auth` fields (`issuer`, `client_id`, `client_secret`, and
 `scope`) support `$VAR` and `${VAR}` references to the Go server's environment:

@@ -275,7 +275,6 @@ function TranslationResult({
   header: React.ReactNode;
   className?: string;
 }) {
-  const config = getConfig();
   const { formalityOptions, styleOptions, setFormality, setStyle, retry, refine, revertRefinement, replaceResult } =
     useTranslate();
   const text = job?.resultText ?? "";
@@ -367,7 +366,7 @@ function TranslationResult({
                   <RotateCcw size={14} />
                 </button>
               )}
-              {config.tts && <PlayButton text={text} className="size-3.5" buttonClassName={ICON_BUTTON_CLASS} />}
+              <PlayButton text={text} className="size-3.5" buttonClassName={ICON_BUTTON_CLASS} />
               <CopyButton text={text} className="size-3.5" buttonClassName={ICON_BUTTON_CLASS} />
             </>
           ) : undefined

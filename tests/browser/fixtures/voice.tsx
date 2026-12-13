@@ -13,6 +13,7 @@ import { AgentContext, type AgentContextType } from "../../../src/features/agent
 import { ProfileContext } from "../../../src/features/settings/context/ProfileContext";
 import { ToolsContext, type ToolsContextValue } from "../../../src/features/tools/context/ToolsContext";
 import { ArtifactsContext, type ArtifactsContextType } from "../../../src/features/artifacts/context/ArtifactsContext";
+import { ArtifactReadWriteManager } from "../../../src/features/artifacts/lib/artifactFileTools";
 import { PlayButton } from "../../../src/shared/ui/PlayButton";
 import { loadConfig } from "../../../src/shared/config";
 import { ProviderState, type Chat, type Model, type Tool } from "../../../src/shared/types/chat";
@@ -122,7 +123,12 @@ const tools = {
 const profile = { generateInstructions: () => "Test instructions" } as NonNullable<
   React.ContextType<typeof ProfileContext>
 >;
-const artifacts = { isAvailable: false, fs: null, activeFile: null } as ArtifactsContextType;
+// Artifacts are always on; without a chat workspace their tools only need a manager.
+const artifacts = {
+  fs: null,
+  activeFile: null,
+  readWriteManager: new ArtifactReadWriteManager(),
+} as unknown as ArtifactsContextType;
 
 function Consumer({ chatId, realtime, showPlay }: { chatId: string; realtime: boolean; showPlay: boolean }) {
   const voice = useVoice();

@@ -4,6 +4,7 @@ import { ArtifactBridge, resolveCapabilities } from "@/features/artifacts/lib/ar
 import { ToolsContext } from "@/features/tools/context/ToolsContext";
 import { getModel } from "@/features/tools/lib/llmCommand";
 import { getConfig } from "@/shared/config";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { confirm } from "@/shared/lib/confirm";
 import type { PreviewSession } from "@/shared/lib/htmlPreviewSession";
 import { ProviderState, type Tool } from "@/shared/types/chat";
@@ -54,7 +55,11 @@ export function HtmlEditor({ path, content, viewMode = "preview", onSelectionRoo
   });
 
   const hasTools = tools.length > 0;
-  const capabilities = useMemo(() => resolveCapabilities(config, { tools: hasTools }), [config, hasTools]);
+  const { image, speech, transcription } = useModelFeatures();
+  const capabilities = useMemo(
+    () => resolveCapabilities({ image, speech, transcription }, { tools: hasTools }, config),
+    [image, speech, transcription, hasTools, config],
+  );
   const sdk = useMemo(
     () => (bridgeEnabled ? { source: sdkSource, capabilities } : undefined),
     [bridgeEnabled, capabilities],

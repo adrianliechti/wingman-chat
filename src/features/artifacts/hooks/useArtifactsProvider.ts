@@ -16,6 +16,7 @@ import {
 import { AGENT_CODE_OUTPUT_MAX_BYTES } from "@/features/tools/lib/executionLimits";
 import { workspacePath } from "@/shared/lib/sandbox";
 import { getConfig } from "@/shared/config";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { executeScript } from "../lib/executeScript";
 import { formatExecutionFailure } from "../lib/executeArtifactCode";
 import { SCRIPT_EXECUTION_DISPLAY } from "../lib/executionToolDisplay";
@@ -67,8 +68,9 @@ function useChangedSinceObserved(fs: FileSystemManager | null, manager: Artifact
   return changed.fs === fs ? changed.paths : [];
 }
 
-export function useArtifactsProvider(): ToolProvider | null {
-  const { fs, activeFile, isAvailable, readWriteManager, openArtifact, showArtifactsDrawer } = useArtifacts();
+export function useArtifactsProvider(): ToolProvider {
+  const { fs, activeFile, readWriteManager, openArtifact, showArtifactsDrawer } = useArtifacts();
+  const { image, speech, transcription } = useModelFeatures();
   const changedPaths = useChangedSinceObserved(fs, readWriteManager);
   const entries = useArtifactEntries(fs);
   const duckdbEnabled = getConfig().artifacts?.bridge !== false && getConfig().artifacts?.duckdb !== false;
@@ -145,11 +147,7 @@ export function useArtifactsProvider(): ToolProvider | null {
     return [...fileTools, ...executionTools, ...presentationTools];
   }, [readWriteManager, fs, openArtifact]);
 
-  const provider = useMemo<ToolProvider | null>(() => {
-    if (!isAvailable) {
-      return null;
-    }
-
+  const provider = useMemo<ToolProvider>(() => {
     return {
       id: "artifacts",
       name: "Artifacts",
@@ -158,11 +156,11 @@ export function useArtifactsProvider(): ToolProvider | null {
       instructions: artifactInstructions({
         bridge: getConfig().artifacts?.bridge !== false,
         duckdb: getConfig().artifacts?.duckdb !== false,
-        ocr: !!getConfig().extractor,
-        vision: !!getConfig().vision,
-        render: !!getConfig().renderer,
-        synthesize: !!getConfig().tts,
-        transcribe: !!getConfig().stt,
+        ocr: true,
+        vision: true,
+        render: !!image,
+        synthesize: !!speech,
+        transcribe: !!transcription,
         translate: !!getConfig().translator,
       }),
       runtimeContext: [
@@ -187,7 +185,17 @@ export function useArtifactsProvider(): ToolProvider | null {
       ].join("\n"),
       tools: artifactsTools(),
     };
-  }, [isAvailable, activeFile, artifactsTools, duckdbEnabled, queryable, changedPaths, showArtifactsDrawer]);
+  }, [
+    image,
+    speech,
+    transcription,
+    activeFile,
+    artifactsTools,
+    duckdbEnabled,
+    queryable,
+    changedPaths,
+    showArtifactsDrawer,
+  ]);
 
   return provider;
 }

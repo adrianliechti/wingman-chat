@@ -36,6 +36,7 @@ import {
   updateArtifactState,
 } from "@/shared/lib/opfs-artifact-state";
 import { normalizeArtifactPath } from "@/shared/lib/sandbox";
+import type { ModelFeatures } from "@/shared/hooks/useModelFeatures";
 import type { Tool, ToolContext } from "@/shared/types/chat";
 import { createDuckDbWorkspace, type DuckDbWorkspaceHost } from "./duckdbWorkspace";
 import type { FileSystemManager, OverlayDelta } from "./fs";
@@ -57,19 +58,27 @@ const CONSENT_KEY = `${ARTIFACT_STATE_RESERVED_PREFIX}tools-consent`;
 
 type Config = ReturnType<typeof getConfig>;
 
-export function resolveCapabilities(config: Config = getConfig(), options: { tools?: boolean } = {}): SdkCapabilities {
+/** The models behind the helpers that need one, from `useModelFeatures`. */
+export type HelperModels = Pick<ModelFeatures, "image" | "speech" | "transcription">;
+
+/** What the page's SDK offers: model helpers follow the catalog, the rest the config. */
+export function resolveCapabilities(
+  models: HelperModels,
+  options: { tools?: boolean } = {},
+  config: Config = getConfig(),
+): SdkCapabilities {
   return {
     llm: true,
-    vision: !!config.vision,
-    ocr: !!config.extractor,
+    vision: true,
+    ocr: true,
     translate: !!config.translator,
-    render: !!config.renderer,
-    synthesize: !!config.tts,
-    transcribe: !!config.stt,
+    render: !!models.image,
+    synthesize: !!models.speech,
+    transcribe: !!models.transcription,
     files: true,
     store: true,
     tools: !!options.tools,
-    duckdb: config.artifacts?.duckdb !== false,
+    duckdb: config.artifacts.duckdb !== false,
   };
 }
 

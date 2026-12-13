@@ -19,7 +19,7 @@ import { useAgents } from "@/features/agent/hooks/useAgents";
 import { useArtifacts } from "@/features/artifacts/hooks/useArtifacts";
 import { processUploadedFile } from "@/features/artifacts/lib/artifacts";
 import { useChatActions, useChatList, useChatModel, useChatRunState } from "@/features/chat/hooks/useChat";
-import { chatAcceptString, useFileAttachments } from "@/features/chat/hooks/useFileAttachments";
+import { useFileAttachments } from "@/features/chat/hooks/useFileAttachments";
 import { getConfiguredModel, getSavedModel } from "@/features/chat/hooks/useModels";
 import { useScreenCapture } from "@/features/chat/hooks/useScreenCapture";
 import { useSkillAutocomplete } from "@/features/chat/hooks/useSkillAutocomplete";
@@ -106,7 +106,7 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
     setCurrentAgent(null);
     setShowAgentDrawer(false);
   }, [setCurrentAgent, setShowAgentDrawer]);
-  const { isAvailable: artifactsAvailable, fs: artifactsFs } = useArtifacts();
+  const { fs: artifactsFs } = useArtifacts();
   const { profile } = useSettings();
   const {
     isAvailable: isScreenCaptureAvailable,
@@ -186,10 +186,9 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
     removeAttachment,
   } = useFileAttachments({
     draftKey,
-    visionFiles: config.vision?.files ?? [],
-    artifactsAvailable,
-    visionMaxFileSize: config.vision?.maxFileSize,
-    artifactsMaxFileSize: config.artifacts?.maxFileSize,
+    visionFiles: config.vision.files,
+    visionMaxFileSize: config.vision.maxFileSize,
+    artifactsMaxFileSize: config.artifacts.maxFileSize,
     getTakenFileNames,
   });
 
@@ -240,12 +239,6 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
   }, [profileName]);
 
   const placeholderText = !hasMessages ? randomPlaceholder : "Ask anything";
-
-  // Accept-attribute kept in sync with the intake rule in `useFileAttachments`.
-  const acceptString = useMemo(
-    () => chatAcceptString(config.vision?.files ?? [], artifactsAvailable),
-    [config.vision?.files, artifactsAvailable],
-  );
 
   const shouldShowPlaceholder = !content.trim();
 
@@ -364,7 +357,7 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
             const capture = await captureScreenAttachment(captureFrame);
             if (capture) {
               finalAttachments = [capture.content, ...finalAttachments];
-              if (artifactsAvailable) screenCaptureFile = capture.file;
+              screenCaptureFile = capture.file;
             }
           }
 
@@ -417,7 +410,6 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
       pendingImages,
       isContinuousCaptureActive,
       captureFrame,
-      artifactsAvailable,
       sendMessage,
       chatLoading,
       chatError,
@@ -449,11 +441,9 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
             f.mime && f.mime !== "application/octet-stream"
               ? f.mime
               : (inferContentTypeFromPath(f.name) ?? f.mime ?? "");
-          const maxBytes = (config.vision?.files ?? []).includes(effectiveType)
-            ? config.vision?.maxFileSize
-            : artifactsAvailable
-              ? config.artifacts?.maxFileSize
-              : undefined;
+          const maxBytes = config.vision.files.includes(effectiveType)
+            ? config.vision.maxFileSize
+            : config.artifacts.maxFileSize;
           return downloadDriveFile(f, maxBytes ?? DEFAULT_DRIVE_DOWNLOAD_MAX_BYTES);
         }),
       )
@@ -467,10 +457,9 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
         );
     },
     [
-      artifactsAvailable,
-      config.artifacts?.maxFileSize,
-      config.vision?.files,
-      config.vision?.maxFileSize,
+      config.artifacts.maxFileSize,
+      config.vision.files,
+      config.vision.maxFileSize,
       handleFiles,
       setExtractingAttachments,
     ],
@@ -596,14 +585,7 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
               : `border border-solid border-neutral-200/60 dark:border-neutral-700/60 bg-white/60 dark:bg-neutral-950/70 rounded-2xl md:rounded-2xl max-md:rounded-[26px] max-md:border-(--glass-border) max-md:bg-(--glass-bg) max-md:shadow-[inset_0_1px_0_var(--glass-hi),0_1px_2px_rgba(0,0,0,0.05),0_10px_30px_var(--glass-shadow)]`
           } backdrop-blur-2xl max-md:backdrop-saturate-180 flex flex-col min-h-16 md:min-h-12 shadow-sm transition-all duration-200`}
         >
-          <input
-            type="file"
-            multiple
-            accept={acceptString}
-            ref={fileInputRef}
-            className="hidden"
-            onChange={handleFileChange}
-          />
+          <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileChange} />
 
           {isDragging && (
             <div className="absolute inset-0 bg-linear-to-r from-slate-500/20 via-slate-600/30 to-slate-500/20 dark:from-slate-400/20 dark:via-slate-500/30 dark:to-slate-400/20 md:rounded-2xl flex flex-col items-center justify-center pointer-events-none z-10 backdrop-blur-xl">
@@ -1210,7 +1192,6 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
           drive={activeDrive}
           onFilesSelected={handleDriveFiles}
           multiple
-          accept={acceptString}
         />
       )}
     </>

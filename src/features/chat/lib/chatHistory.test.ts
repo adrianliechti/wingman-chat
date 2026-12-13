@@ -79,6 +79,10 @@ describe("saved chat history", () => {
     expect((prepared[0].content as { type: string }[])[0].type).toBe("text");
     expect(prepared[2]).toBe(current);
     expect((old.content as { type: string }[])[0].type).toBe("image");
+
+    const textOnly = JSON.stringify(prepareChatMessages([old, assistant("Previous"), current], "", false));
+    expect(textOnly).not.toContain('"type":"image"');
+    expect(textOnly).toContain('[image \\"image\\" not shown: this model does not accept images');
   });
 
   it("does not count internal feedback as a human turn when trimming tool history", () => {

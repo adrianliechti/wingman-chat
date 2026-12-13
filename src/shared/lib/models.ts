@@ -139,6 +139,16 @@ function modelProfile(id: string): ModelProfile | undefined {
   return MODEL_PROFILES.find(([pattern]) => pattern.test(normalized));
 }
 
+// Chat families documented as text-only. Unknown models and deployment aliases
+// are assumed to accept images; config's supportsVision decides for those.
+const TEXT_ONLY_MODELS = /\bgpt-oss\b|\bo[13]-mini\b|\bdeepseek-(?:r1|v3)\b/;
+
+/** Whether a chat model accepts image input; no model means no restriction yet. */
+export function modelSupportsVision(model: Model | null | undefined): boolean {
+  if (!model) return true;
+  return model.supportsVision ?? !TEXT_ONLY_MODELS.test(normalizedModelId(model.id));
+}
+
 /** Whether a chat model has a profile here, as opposed to an opaque deployment alias. */
 export function isKnownChatModel(id: string): boolean {
   return modelProfile(id) !== undefined;

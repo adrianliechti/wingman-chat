@@ -16,6 +16,7 @@ vi.mock("@/features/artifacts/hooks/useArtifacts", () => ({
 }));
 vi.mock("@/features/tools/hooks/useToolsContext", () => ({ useToolsContext: () => ({ providers: [] }) }));
 vi.mock("@/shared/config", () => ({ getConfig: () => ({}) }));
+vi.mock("@/shared/hooks/useModelFeatures", () => ({ useModelFeatures: () => ({ canvas: false }) }));
 vi.mock("@/shared/ui/Markdown", () => ({ Markdown: ({ children }: { children: string }) => <div>{children}</div> }));
 vi.mock("@/shared/ui/ConvertButton", () => ({ ConvertButton: () => null }));
 vi.mock("./ChatToolMessage", () => ({

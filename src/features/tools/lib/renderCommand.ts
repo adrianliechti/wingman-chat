@@ -12,9 +12,6 @@ export async function runRenderImage(
   requestOptions: { signal?: AbortSignal } = {},
 ): Promise<Uint8Array> {
   const config = getConfig();
-  if (!config.renderer) {
-    throw new Error("render: no image rendering service configured");
-  }
   if (!prompt.trim()) {
     throw new Error("render: no prompt provided");
   }
@@ -33,7 +30,9 @@ export async function runRenderImage(
     return new File([data as BlobPart], name, { type });
   });
 
-  const model = await resolveModel(config.renderer.model, "renderer");
+  const model = await resolveModel("image").catch((error: Error) => {
+    throw new Error(`render: ${error.message}`);
+  });
   const blob = await config.client.generateImage(model, prompt, images, options, requestOptions);
   const data = new Uint8Array(await blob.arrayBuffer());
   if (data.length === 0) {

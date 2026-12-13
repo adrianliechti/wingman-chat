@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { notify } from "@/shared/lib/notify";
 import { getConfig } from "@/shared/config";
 import { useAudioDevices } from "@/shell/hooks/useAudioDevices";
-import { resolveModel } from "@/shared/lib/modelSelection";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 
 type PlayButtonProps = {
   text: string;
@@ -14,6 +14,7 @@ type PlayButtonProps = {
 };
 
 async function speak(
+  model: string,
   text: string,
   voice: string | undefined,
   outputDeviceId: string | undefined,
@@ -21,12 +22,17 @@ async function speak(
   onPlaying: () => void,
 ) {
   const config = getConfig();
-  const model = await resolveModel(config.tts?.model, "synthesizer");
-  const resolvedVoice = voice ? (config.tts?.voices?.[voice] ?? voice) : undefined;
+  const resolvedVoice = voice ? (config.tts.voices?.[voice] ?? voice) : undefined;
   await config.client.speakText(model, text, resolvedVoice, outputDeviceId, { signal, onPlaying });
 }
 
-export function PlayButton({ text, voice, className, buttonClassName }: PlayButtonProps) {
+/** Reads text aloud with the catalog's speech model; renders nothing without one. */
+export function PlayButton(props: PlayButtonProps) {
+  const { speech } = useModelFeatures();
+  return speech ? <SpeakButton model={speech.id} {...props} /> : null;
+}
+
+function SpeakButton({ model, text, voice, className, buttonClassName }: PlayButtonProps & { model: string }) {
   const [status, setStatus] = useState<"idle" | "loading" | "playing">("idle");
   const controllerRef = useRef<AbortController | null>(null);
   const isPlaying = status === "playing";
@@ -52,7 +58,7 @@ export function PlayButton({ text, voice, className, buttonClassName }: PlayButt
     controllerRef.current = controller;
     setStatus("loading");
     try {
-      await speak(text, voice, outputDeviceId, controller.signal, () => {
+      await speak(model, text, voice, outputDeviceId, controller.signal, () => {
         if (controllerRef.current === controller) setStatus("playing");
       });
     } catch (error) {

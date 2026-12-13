@@ -13,6 +13,7 @@ import {
   outputTokenAllowance,
   minimalEffort,
   modelName,
+  modelSupportsVision,
   modelType,
   sameModelSettings,
   rendererCapabilities,
@@ -124,6 +125,17 @@ describe("model endpoint detection", () => {
     ["black-forest-labs/FLUX.1-schnell", "renderer"],
   ])("routes %s to %s", (id, expected) => {
     expect(modelType(id)).toBe(expected);
+  });
+});
+
+describe("vision support", () => {
+  it("refuses images only for known text-only families unless config decides", () => {
+    expect(modelSupportsVision({ id: "gpt-oss-120b", name: "OSS" })).toBe(false);
+    expect(modelSupportsVision({ id: "openai/o3-mini", name: "o3 mini" })).toBe(false);
+    expect(modelSupportsVision({ id: "poppy", name: "Poppy" })).toBe(true);
+    expect(modelSupportsVision({ id: "gpt-oss-120b", name: "OSS", supportsVision: true })).toBe(true);
+    expect(modelSupportsVision({ id: "poppy", name: "Poppy", supportsVision: false })).toBe(false);
+    expect(modelSupportsVision(null)).toBe(true);
   });
 });
 

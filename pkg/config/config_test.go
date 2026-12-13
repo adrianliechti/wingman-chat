@@ -410,6 +410,34 @@ func TestTelemetryNameReachesBrowserConfig(t *testing.T) {
 	}
 }
 
+func TestModelFeatureVariablesOnlyChooseDefaults(t *testing.T) {
+	for _, key := range []string{"TTS_ENABLED", "STT_ENABLED", "VOICE_ENABLED", "VISION_ENABLED", "RENDERER_ENABLED", "MEMORY_ENABLED"} {
+		t.Setenv(key, "true")
+	}
+	for _, key := range []string{"TTS_MODEL", "STT_MODEL", "VOICE_MODEL", "VOICE_TRANSCRIBER", "RENDERER_DISCLAIMER", "RENDERER_ELICITATION", "REPOSITORY_EMBEDDER"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("RENDERER_MODEL", "studio")
+
+	var cfg Config
+	applyEnvOverrides(&cfg)
+
+	// The catalog decides availability, so the old switches add nothing.
+	if cfg.TTS != nil || cfg.STT != nil || cfg.Voice != nil || cfg.Vision != nil || cfg.Repository != nil {
+		t.Fatalf("enable flags created sections: %+v", cfg)
+	}
+	if cfg.Renderer == nil || cfg.Renderer.Model != "studio" || cfg.Renderer.Elicitation {
+		t.Fatalf("renderer = %+v, want only the studio default", cfg.Renderer)
+	}
+
+	t.Setenv("RENDERER_ELICITATION", "true")
+	t.Setenv("VOICE_TRANSCRIBER", "live")
+	applyEnvOverrides(&cfg)
+	if !cfg.Renderer.Elicitation || cfg.Renderer.Model != "studio" || cfg.Voice == nil || cfg.Voice.Transcriber != "live" {
+		t.Fatalf("settings were not applied: renderer %+v, voice %+v", cfg.Renderer, cfg.Voice)
+	}
+}
+
 func TestBackupProviderConfiguration(t *testing.T) {
 	previous, err := os.Getwd()
 	if err != nil {

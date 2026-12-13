@@ -8,15 +8,7 @@ import { ArtifactBridge, resolveCapabilities } from "./artifactBridge";
 import type { FileSystemManager, OverlayDelta } from "./fs";
 
 vi.mock("@/shared/config", () => ({
-  getConfig: () => ({
-    vision: { model: "v" },
-    extractor: null,
-    translator: null,
-    renderer: null,
-    tts: null,
-    stt: null,
-    artifacts: {},
-  }),
+  getConfig: () => ({ translator: null, artifacts: {} }),
 }));
 vi.mock("@/features/tools/lib/llmCommand", () => ({ runLlm: vi.fn(async (prompt: string) => `echo:${prompt}`) }));
 vi.mock("@/features/tools/lib/visionCommand", () => ({
@@ -82,16 +74,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("resolveCapabilities", () => {
-  it("follows the configured services and the tool availability", () => {
-    expect(resolveCapabilities(undefined, { tools: true })).toEqual({
+  it("offers model helpers only when the catalog has their model", () => {
+    expect(resolveCapabilities({}, { tools: true })).toEqual({
       ...emptyCapabilities(),
       llm: true,
       vision: true,
+      ocr: true,
       files: true,
       store: true,
       tools: true,
       duckdb: true,
     });
+    const speech = { id: "tts", name: "TTS", type: "synthesizer" as const };
+    expect(resolveCapabilities({ speech })).toMatchObject({ synthesize: true, render: false, transcribe: false });
   });
 });
 

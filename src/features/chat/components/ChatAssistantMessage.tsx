@@ -7,7 +7,6 @@ import { useChatActions, useChatConversation, useChatRunState } from "@/features
 import { showChanges, useHasChanges } from "@/features/chat/hooks/useChangeHighlight";
 import { SkillChip } from "@/features/skills/components/SkillChip";
 import { useToolsContext } from "@/features/tools/hooks/useToolsContext";
-import { getConfig } from "@/shared/config";
 import { cn } from "@/shared/lib/cn";
 import { shortModelName } from "@/shared/lib/models";
 import type { ToolCallPart, UIMessage } from "@tanstack/ai";
@@ -260,8 +259,6 @@ export const ChatAssistantMessage = memo(function ChatAssistantMessage({
     lastPart?.type === "tool-call" &&
     toolCallParts.every((part) => toolResultFor(message, part.id));
 
-  const config = getConfig();
-  const enableTTS = !!config.tts;
   const textContent = finalText(message) || messageText(message);
 
   // Handle error messages
@@ -451,7 +448,7 @@ export const ChatAssistantMessage = memo(function ChatAssistantMessage({
                   <Highlighter className="h-4 w-4" />
                 </button>
               )}
-              {enableTTS && <PlayButton text={textContent} className="h-4 w-4" />}
+              <PlayButton text={textContent} className="h-4 w-4" />
             </div>
             {isLast && !isResponding && metadata.usage && <UsageInfo usage={metadata.usage} />}
           </div>

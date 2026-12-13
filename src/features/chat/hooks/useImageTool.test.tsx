@@ -11,12 +11,28 @@ import { resolveToolHeader } from "@/features/chat/components/toolDisplay";
 const config = vi.hoisted(() => ({
   client: { generateImage: vi.fn(async (..._args: unknown[]) => new Blob(["image"], { type: "image/png" })) },
   renderer: { model: "gpt-image-2" } as { model?: string; elicitation?: boolean },
+  tts: {},
+  stt: {},
+  voice: {},
   models: [] as Model[],
   fs: null as { chatId?: string; ingestFiles: ReturnType<typeof vi.fn> } | null,
 }));
 vi.mock("@/shared/config", () => ({ getConfig: () => config }));
-// Stands in for the live catalog, which already applies config.models overrides.
-vi.mock("@/shared/hooks/useModelCatalog", () => ({ useModelCatalog: () => config.models }));
+// Stands in for the live catalog: the gateway lists the configured renderer
+// beside config.models, and their overrides apply as in configureModels.
+vi.mock("@/shared/hooks/useModelCatalog", async () => {
+  const { configureModels } = await import("@/shared/lib/models");
+  return {
+    useModelCatalog: () => {
+      const configured = config.renderer.model;
+      const listed = configured && !config.models.some((model) => model.id === configured);
+      return configureModels(
+        [...(listed ? [{ id: configured, name: configured }] : []), ...config.models],
+        config.models,
+      );
+    },
+  };
+});
 vi.mock("@/features/artifacts/hooks/useArtifacts", () => ({ useArtifacts: () => ({ fs: config.fs }) }));
 vi.mock("@/shared/lib/utils", async (original) => ({
   ...(await original<typeof import("@/shared/lib/utils")>()),
