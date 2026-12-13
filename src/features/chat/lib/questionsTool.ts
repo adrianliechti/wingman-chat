@@ -38,9 +38,11 @@ export const questionsInputSchema = z
                 recommended: z.boolean().describe("Marks the option without selecting it; put it first.").optional(),
               }),
             )
-            .describe("For select and multi_select, 2–4 options. The form adds a written answer; never add Other.")
+            .describe(
+              "Required for select and multi_select: 2–4 options. The form adds a written answer; never add Other.",
+            )
             .optional(),
-          allow_other: z.boolean().describe("false allows only the options.").optional(),
+          allow_other: z.boolean().describe("For select and multi_select: false allows only the options.").optional(),
           required: z.boolean().describe("Only when the task cannot go on without it.").optional(),
         }),
       )
@@ -54,9 +56,10 @@ export const questionsInputSchema = z
       if (ids.has(q.id)) issue(`Duplicate question id: ${q.id}.`);
       ids.add(q.id);
       const choice = q.type === "select" || q.type === "multi_select";
-      if (choice && !q.options?.length) issue(`Question ${q.id} needs at least one option.`);
+      if (choice && !q.options?.length)
+        issue(`Question ${q.id} is a ${q.type} question: add its options, or make it a text question.`);
       if (!choice && (q.options !== undefined || q.allow_other !== undefined))
-        issue("Only choice questions accept options or allow_other.");
+        issue(`Question ${q.id} is a ${q.type} question: only select and multi_select take options or allow_other.`);
       if (q.options && new Set(q.options.map(optionValue)).size !== q.options.length)
         issue("Use unique option labels or values.");
       if (q.type === "select" && (q.options?.filter((option) => option.recommended).length ?? 0) > 1)

@@ -209,7 +209,7 @@ describe("artifact file tools", () => {
     const { source } = memorySource();
     const tool = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
 
-    expect(tool.description).toContain("current text from a read or your last write");
+    expect(tool.description).toContain("earlier reads or successful writes");
     expect(tool.description).toContain("a successful save can still need corrections");
     expect(tool.description).not.toContain("The result is authoritative");
   });
