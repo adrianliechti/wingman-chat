@@ -45,29 +45,71 @@ describe("structured question validation", () => {
 describe("carousel layout", () => {
   const many = Array.from({ length: 5 }, (_, i) => ({ id: `q${i}`, label: `Question ${i}?`, type: "text" }));
 
-  it("rejects more than three questions unless the carousel layout is requested", () => {
-    expect(questionsInputSchema.safeParse({ questions: many }).success).toBe(false);
-    expect(questionsInputSchema.safeParse({ layout: "form", questions: many }).success).toBe(false);
-    expect(questionsInputSchema.safeParse({ layout: "carousel", questions: many }).success).toBe(true);
-    expect(questionsInputSchema.safeParse({ layout: "carousel", questions: many.slice(0, 2) }).success).toBe(true);
-    // execute() returns the first issue to the model, so it must say how to recover.
-    expect(questionsInputSchema.safeParse({ questions: many }).error?.issues[0].message).toBe(
-      'Ask at most 3 questions at once, or set layout to "carousel" for up to 10.',
-    );
-  });
-
-  it("caps the carousel at ten questions", () => {
+  it("takes up to ten questions and caps the carousel there", () => {
+    expect(questionsInputSchema.safeParse({ questions: many }).success).toBe(true);
     const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `q${i}`, label: `Question ${i}?`, type: "text" }));
-    expect(questionsInputSchema.safeParse({ layout: "carousel", questions: eleven }).success).toBe(false);
+    expect(questionsInputSchema.safeParse({ questions: eleven }).success).toBe(false);
   });
 
-  it("passes the layout to the form only when requested", () => {
-    expect(
-      questionRequest(questionsInputSchema.parse({ layout: "carousel", questions: many })).presentation?.layout,
-    ).toBe("carousel");
-    expect(questionRequest(questionsInputSchema.parse({ questions: many.slice(0, 2) })).presentation?.layout).toBe(
+  it("shows more than three questions one at a time and up to three together", () => {
+    expect(questionRequest(questionsInputSchema.parse({ questions: many.slice(0, 4) })).presentation?.layout).toBe(
+      "carousel",
+    );
+    expect(questionRequest(questionsInputSchema.parse({ questions: many.slice(0, 3) })).presentation?.layout).toBe(
       undefined,
     );
+  });
+
+  it("no longer offers a layout argument", () => {
+    expect(questionsInputSchema.safeParse({ layout: "carousel", questions: many }).success).toBe(false);
+  });
+});
+
+describe("options without a value", () => {
+  const question = {
+    id: "venue",
+    label: "Which venue?",
+    type: "select",
+    options: [{ label: "Bergblick Lodge" }, { label: "Seeblick Hotel", value: "seeblick" }],
+  };
+
+  it("answer with their label", () => {
+    const request = questionRequest(questionsInputSchema.parse({ questions: [{ ...question, allow_other: false }] }));
+    expect(request.requestedSchema?.properties.venue).toMatchObject({
+      oneOf: [
+        { const: "Bergblick Lodge", title: "Bergblick Lodge" },
+        { const: "seeblick", title: "Seeblick Hotel" },
+      ],
+    });
+    expect(request.presentation?.fields.venue.options?.map((option) => option.value)).toEqual([
+      "Bergblick Lodge",
+      "seeblick",
+    ]);
+  });
+
+  it("must not repeat another option's answer", () => {
+    const options = [{ label: "Seeblick Hotel" }, { label: "Lakeside", value: "Seeblick Hotel" }];
+    expect(questionsInputSchema.safeParse({ questions: [{ ...question, options }] }).success).toBe(false);
+  });
+
+  it("show the chosen label in the saved answers", () => {
+    const parts = [
+      { type: "text" as const, content: JSON.stringify({ answered: true, answers: { venue: "Bergblick Lodge" } }) },
+    ];
+    const output = resolveToolOutput(ASK_QUESTIONS_TOOL, parts, JSON.stringify({ questions: [question] }));
+    expect(JSON.stringify(output)).toContain("Bergblick Lodge");
+  });
+
+  it("still label answers of calls saved with a layout", () => {
+    const parts = [
+      { type: "text" as const, content: JSON.stringify({ answered: true, answers: { venue: "seeblick" } }) },
+    ];
+    const output = resolveToolOutput(
+      ASK_QUESTIONS_TOOL,
+      parts,
+      JSON.stringify({ layout: "form", questions: [question] }),
+    );
+    expect(JSON.stringify(output)).toContain("Seeblick Hotel");
   });
 });
 
@@ -117,14 +159,8 @@ it("keeps presentation hints separate from schema restrictions and never presele
 it("exports a usable JSON schema and limits the number of questions", () => {
   expect(z.toJSONSchema(questionsInputSchema)).toMatchObject({
     type: "object",
-    // The schema allows the carousel maximum; plain forms are capped at 3 by validation.
-    properties: { questions: { maxItems: 10 }, layout: { enum: ["form", "carousel"] } },
+    properties: { questions: { maxItems: 10 } },
   });
-  expect(
-    questionsInputSchema.safeParse({
-      questions: Array.from({ length: 4 }, (_, i) => ({ id: String(i), label: "Question", type: "text" })),
-    }).success,
-  ).toBe(false);
   expect(questionsInputSchema.safeParse({ questions: [{ id: "x", label: "?", type: "unsupported" }] }).success).toBe(
     false,
   );

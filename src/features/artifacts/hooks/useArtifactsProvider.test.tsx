@@ -115,8 +115,8 @@ describe("artifacts_open", () => {
   it("is available whenever artifacts are enabled and preserves manual controls", async () => {
     openTool();
     // The tool owns its trigger rule, so agents that are not offered the tool never read it.
-    expect(openTool().description).toContain("on the finished file after saving and before replying");
-    expect(openTool().description).toContain("files without a preview only when the user asks");
+    expect(openTool().description).toContain("Before replying, open the finished file");
+    expect(openTool().description).toContain("open intermediate files only when asked");
     expect(provider?.instructions).not.toContain("artifacts_open");
     expect(provider?.runtimeContext).toContain("panel_open: false");
     expectClosed();

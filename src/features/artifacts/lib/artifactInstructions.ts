@@ -52,21 +52,20 @@ export function artifactInstructions(capabilities: ArtifactCapabilities): string
  */
 export const EXECUTE_SCRIPT_DESCRIPTION =
   "Run Python, JavaScript or Bash over the artifact workspace in a sandboxed Web Worker. Pass code with language, " +
-  "or the path of an artifact or selected-skill script. Python and Bash see the workspace under /home/user/: " +
-  "artifact /data/in.csv is data/in.csv from the working directory, or /home/user/data/in.csv; a bare /data/in.csv " +
-  "is outside the workspace. JavaScript uses artifact paths with vfs. There is no host shell, Node, DOM, package " +
-  "installation or network. Workspace changes commit when the run succeeds; external tool actions take effect " +
-  "when called. Code execution describes the runtimes, libraries, helpers and limits.";
+  "or the path of an artifact or selected-skill script. Python and Bash run in /home/user/, which holds the " +
+  "workspace: read artifact /data/in.csv as data/in.csv, not /data/in.csv. JavaScript uses artifact paths with vfs. " +
+  "There is no host shell, Node, DOM, package installation or network. Workspace changes commit when the run " +
+  "succeeds; external tool actions take effect when called. Code execution describes the runtimes, libraries, " +
+  "helpers and limits.";
 
 /** Owns when to open the panel, so the rule disappears with the tool for sub-agents and scripts. */
 export const ARTIFACTS_OPEN_DESCRIPTION =
-  "Open a saved file in the artifact panel; it never creates or changes content. Call it on the finished file " +
-  "after saving and before replying when the user asked for a file the panel can preview: Word and PDF documents, " +
-  "Excel spreadsheets, PowerPoint presentations, Markdown, HTML, SVG and Mermaid diagrams, images, supported audio " +
-  "and video, email files, tabular data such as CSV and Parquet, and plain text or code requested as the " +
-  "deliverable. Skip it when the user asks to leave the panel closed. Open intermediate files and files without a " +
-  "preview only when the user asks to see them. If opening fails, point the user to the clickable file item.";
+  "Show a saved file in the artifact panel; it never changes content. Before replying, open the finished file the " +
+  "user asked for when the panel can preview it: documents, spreadsheets, presentations, Markdown, HTML, SVG, " +
+  "Mermaid, images, audio, video, email, tabular data, or text and code requested as the deliverable. Skip it when " +
+  "the user wants the panel closed, and open intermediate files only when asked. If opening fails, point the user " +
+  "to the clickable file item.";
 
 export const ARTIFACTS_OPEN_SCHEMA = z.object({
-  path: z.string().min(1).describe("Existing artifact file path, such as /meeting-note.md."),
+  path: z.string().min(1).describe("Saved file, such as /meeting-note.md."),
 });

@@ -153,6 +153,16 @@ function documentFormat(path: string): string {
   return dot > 0 ? name.slice(dot + 1).toUpperCase() : "Document";
 }
 
+/** Names a UTF-8 BOM or line endings other than LF; edits keep both, so plain files say nothing. */
+function unusualTextFormat(content: string): string {
+  const format = textFormat(content);
+  const notes = [
+    ...(format.utf8_bom ? ["UTF-8 BOM"] : []),
+    ...(format.line_endings === "LF" || format.line_endings === "none" ? [] : [`${format.line_endings} line endings`]),
+  ];
+  return notes.length ? ` [${notes.join("; ")}]` : "";
+}
+
 /** Numbered lines from `startLine`, within the line and character caps, with notices for the header. */
 function readPage(
   content: string,
@@ -204,7 +214,7 @@ function readPage(
 
 function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptions): Tool {
   const documents = opts.readDocument
-    ? " PDF and Office documents arrive as read-only Markdown converted from the file, paged the same way."
+    ? " PDF and Office documents arrive as read-only Markdown, paged the same way."
     : "";
   return {
     name: toolName(opts, "read"),
@@ -215,11 +225,11 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         preview: toolPreviewPath(toolArgumentPath(args)),
       }),
     },
-    description: `Read a file from the ${opts.spaceName} as numbered lines. The header reports its UTF-8 BOM and line endings; the text omits the BOM and normalizes newlines. Capped at ${opts.maxReadLines} lines or ${opts.maxReadChars} characters: continue from the offset the header returns.${documents}`,
+    description: `Read a file from the ${opts.spaceName} as numbered lines, up to ${opts.maxReadLines} lines or ${opts.maxReadChars} characters at a time; the header gives the offset to continue from.${documents}`,
     inputSchema: z.strictObject({
       path: z.string().describe("Absolute virtual path, such as /report.md."),
       offset: z.number().int().min(1).describe("First line, 1-based.").optional(),
-      limit: z.number().int().min(1).describe("Line count. Omit to read to the end or the cap.").optional(),
+      limit: z.number().int().min(1).describe("Number of lines.").optional(),
     }),
     execute: async (args: Record<string, unknown>, execution) => {
       const path = toolArgumentPath(args);
@@ -272,13 +282,12 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         return text(`# ${displayPath} (binary, ${ct})\n[Binary file — not shown as text.${failure} ${guidance}]`);
       }
 
-      const format = textFormat(file.content);
-      const formatNotice = `[UTF-8 BOM: ${format.utf8_bom ? "yes" : "no"}; line endings: ${format.line_endings}]`;
-      if (!content) return text(`# ${displayPath} (0 lines) ${formatNotice}\n[empty file]`);
+      const formatNotice = unusualTextFormat(file.content);
+      if (!content) return text(`# ${displayPath} (0 lines)${formatNotice}\n[empty file]`);
 
       const page = readPage(content, startLine, limit, opts);
       if ("error" in page) return error(page.error);
-      return text(`# ${displayPath} (${page.range}) ${formatNotice}${page.notice}\n${page.body}`);
+      return text(`# ${displayPath} (${page.range})${formatNotice}${page.notice}\n${page.body}`);
     },
   };
 }
@@ -691,21 +700,19 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
     },
     description: [
       `Create, edit and move files in the ${opts.spaceName}. Entries apply in order as one atomic batch: if one fails, no file changes. Batch every change you already know.`,
-      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set. An empty old_string creates a file or fills an empty one. To rewrite a whole file you have read, leave old_string empty and set replace_all; never copy the old content into old_string.`,
-      "move_to moves or renames the file once the entry's replacement applied. With both strings empty the entry only moves, which also works for binary files and folders.",
-      "Minor whitespace, quote and dash differences are tolerated. An existing UTF-8 BOM and uniform line endings are preserved. Structured formats are validated after saving: a successful save can still need corrections.",
+      `old_string is current text from a read or your last write, without line-number prefixes, and must occur once unless replace_all is set. An empty old_string creates a file; with replace_all it rewrites a whole file you have read. Never copy old content into old_string.`,
+      "move_to moves or renames the file after the entry's replacement. With both strings empty the entry only moves, also for binary files and folders.",
+      "Minor whitespace, quote and dash differences are tolerated; a UTF-8 BOM and line endings are kept. Structured formats are validated after saving: a successful save can still need corrections.",
     ].join("\n"),
     inputSchema: z.strictObject({
       edits: z
         .array(
           z.strictObject({
             path: z.string().describe("Absolute virtual path, such as /report.md."),
-            old_string: z
-              .string()
-              .describe("Exact text to replace; empty to create, rewrite (with replace_all) or only move a file."),
-            new_string: z.string().describe("Replacement text, or the file's complete content."),
+            old_string: z.string().describe("Exact text to replace, or empty."),
+            new_string: z.string().describe("Replacement text, or the complete content."),
             replace_all: z.boolean().default(false).describe("Replace every occurrence.").optional(),
-            move_to: z.string().describe("New path for the file; nothing may exist there.").optional(),
+            move_to: z.string().describe("New path; nothing may exist there.").optional(),
           }),
         )
         .min(1),
@@ -902,13 +909,9 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         JSON.stringify({
           success: true,
           message: `${parts.join("; ")}.`,
-          path: staged.length === 1 ? staged[0].file.path : undefined,
           paths: staged.map(({ file }) => file.path),
           created: created.length ? created : undefined,
           moved: relocated.length ? relocated : undefined,
-          text_formats: Object.fromEntries(
-            staged.filter(({ file }) => !file.locked).map(({ file, content }) => [file.path, textFormat(content)]),
-          ),
           validation,
         }),
       );
@@ -1120,44 +1123,31 @@ function createGrepTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
         preview: fileSearchPreview(args),
       }),
     },
-    description: `Search file contents in the ${opts.spaceName} with a JavaScript regular expression. Matching ignores a leading BOM and normalizes newlines. A partial page returns the skip value that continues it.`,
+    description: `Search file contents in the ${opts.spaceName} with a JavaScript regular expression. A partial page returns the skip value that continues it.`,
     inputSchema: z.strictObject({
-      pattern: z.string().describe("JavaScript regex source, without / delimiters or flags."),
-      path: z.string().describe('File or directory to search. Defaults to "/".').optional(),
-      glob: z.string().describe('File filter, such as "*.js" or "**/*.{ts,tsx}".').optional(),
-      type: z
-        .enum(Object.keys(FILE_GREP_TYPES) as [string, ...string[]])
-        .describe("File type alias. Use glob for other extensions.")
-        .optional(),
+      pattern: z.string().describe("Regex source, without / delimiters or flags."),
+      path: z.string().describe("File or folder; defaults to /.").optional(),
+      glob: z.string().describe("File filter, such as *.md or **/*.{ts,tsx}.").optional(),
+      type: z.string().describe("File type, such as md, py or js.").optional(),
       output_mode: z
         .enum(["content", "files_with_matches", "count"])
         .default("files_with_matches")
-        .describe("files_with_matches lists paths, content shows matching lines, count gives matches per file.")
+        .describe("files_with_matches lists paths, content shows lines, count counts per file.")
         .optional(),
-      "-B": z.number().int().min(0).describe("Lines before each match (content).").optional(),
-      "-A": z.number().int().min(0).describe("Lines after each match (content).").optional(),
-      "-C": z.number().int().min(0).describe("Lines before and after each match (content).").optional(),
-      "-n": z.boolean().default(true).describe("Line numbers (content).").optional(),
-      "-i": z.boolean().default(false).describe("Case-insensitive matching.").optional(),
+      "-B": z.number().int().min(0).describe("Lines before each match.").optional(),
+      "-A": z.number().int().min(0).describe("Lines after each match.").optional(),
+      "-C": z.number().int().min(0).describe("Lines around each match.").optional(),
+      "-n": z.boolean().default(true).describe("Line numbers.").optional(),
+      "-i": z.boolean().default(false).describe("Ignore case.").optional(),
       head_limit: z
         .number()
         .int()
         .min(0)
         .default(opts.defaultGrepLimit)
-        .describe("Maximum result entries; 0 returns all.")
+        .describe("Most entries; 0 for all.")
         .optional(),
-      skip: z
-        .number()
-        .int()
-        .min(0)
-        .default(0)
-        .describe("Entries to skip: matching lines in content mode, files otherwise. Context lines do not count.")
-        .optional(),
-      multiline: z
-        .boolean()
-        .default(false)
-        .describe("Match across lines: dot matches newlines and ^/$ are file boundaries.")
-        .optional(),
+      skip: z.number().int().min(0).default(0).describe("Entries to skip.").optional(),
+      multiline: z.boolean().default(false).describe("Let matches span lines; dot matches newlines.").optional(),
     }),
     execute: async (args: Record<string, unknown>) => {
       const pattern = args.pattern as string;

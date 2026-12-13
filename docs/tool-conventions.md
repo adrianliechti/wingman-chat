@@ -54,8 +54,9 @@ Tool descriptions, schemas, prompts and execution feedback must agree on the nex
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Grep returns a partial page             | Follow the returned `skip=N`; content-mode pagination counts matching lines, not surrounding context                                                        |
 | Grep cannot search the requested scope  | A missing path is an error; excluded/binary-only files report that no text was searched; a genuine miss reports how many text files were searched           |
-| Grep filters by extension               | `type` is an enum of supported aliases; use `glob` for other extensions, including PDF/CSV/TXT                                                              |
+| Grep filters by extension               | `type` takes a known alias such as `md` or `py`; an unknown one fails with the list. Use `glob` for other extensions, including PDF/CSV/TXT                 |
 | Grep uses `multiline`                   | Whole-file matching with dot matching newlines; `^`/`$` are file boundaries                                                                                 |
+| More than three questions are asked     | `ask_questions` shows them one at a time with a review; up to three share one form. An option without `value` answers with its label                        |
 | A fetched page may be summarized        | The tool advertises this when configured; use `query` or `offset=0` for verbatim source, and do not quote generated summaries                               |
 | Image quality is omitted                | The schema names the same configured default tier used by execution                                                                                         |
 | A skill resource path is supplied       | `list_skills` requires `name`; it cannot silently turn the request into a library listing                                                                   |

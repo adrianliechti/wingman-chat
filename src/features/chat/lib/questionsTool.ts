@@ -19,68 +19,35 @@ const CAROUSEL_MAX_QUESTIONS = 10;
 
 export const questionsInputSchema = z
   .strictObject({
-    message: z.string().describe("Optional short explanation of why the answers matter.").optional(),
-    layout: z
-      .enum(["form", "carousel"])
-      .describe(
-        `"form" (default) shows up to ${FORM_MAX_QUESTIONS} questions together. Use "carousel" only when more than ${FORM_MAX_QUESTIONS} questions are truly needed (up to ${CAROUSEL_MAX_QUESTIONS}): the user answers one at a time and reviews all answers before submitting.`,
-      )
-      .optional(),
+    message: z.string().describe("Why the answers matter, briefly.").optional(),
     questions: z
       .array(
         z.strictObject({
-          id: z.string().trim().min(1).describe('Unique answer key, e.g. "audience".'),
-          label: z.string().trim().min(1).describe("A concise, self-contained question."),
-          description: z.string().describe("Optional helper text about the decision or tradeoff.").optional(),
+          id: z.string().trim().min(1).describe('Answer key, such as "audience".'),
+          label: z.string().trim().min(1).describe("The question, self-contained."),
+          description: z.string().describe("Helper text about the decision.").optional(),
           type: z
             .enum(["text", "number", "boolean", "select", "multi_select"])
-            .describe(
-              "Use select for one choice, multi_select for several, boolean for an explicit Yes/No, or text/number for free entry.",
-            ),
+            .describe("select picks one option, multi_select several; the others are free entry."),
           options: z
             .array(
               z.strictObject({
-                value: z.string().trim().min(1),
                 label: z.string().trim().min(1),
-                description: z.string().describe("Briefly explain the impact or tradeoff of this option.").optional(),
-                recommended: z
-                  .boolean()
-                  .describe(
-                    "Marks a recommendation without selecting it. Put it first; use at most one for a single-choice question.",
-                  )
-                  .optional(),
+                value: z.string().trim().min(1).describe("Answer value; defaults to the label.").optional(),
+                description: z.string().describe("Its impact or tradeoff.").optional(),
+                recommended: z.boolean().describe("Marks the option without selecting it; put it first.").optional(),
               }),
             )
-            .describe(
-              "Required for choice questions. Prefer 2–4 distinct options; do not add an Other option—the form provides written answers.",
-            )
+            .describe("For select and multi_select, 2–4 options. The form adds a written answer; never add Other.")
             .optional(),
-          allow_other: z
-            .boolean()
-            .describe(
-              "Choice questions allow a written answer by default. Set false only when a fixed set of values is necessary.",
-            )
-            .optional(),
-          required: z
-            .boolean()
-            .describe("Defaults to false. Require an answer only when the task cannot proceed without it.")
-            .optional(),
+          allow_other: z.boolean().describe("false allows only the options.").optional(),
+          required: z.boolean().describe("Only when the task cannot go on without it.").optional(),
         }),
       )
       .min(1)
-      .max(CAROUSEL_MAX_QUESTIONS)
-      .describe(
-        // JSON Schema cannot express the per-layout limit, so maxItems is the carousel cap and this states the rest.
-        `Ask 1–${FORM_MAX_QUESTIONS} related questions together, preferably just one. Only with layout "carousel" may this hold more than ${FORM_MAX_QUESTIONS} (up to ${CAROUSEL_MAX_QUESTIONS}); otherwise more than ${FORM_MAX_QUESTIONS} is rejected.`,
-      ),
+      .max(CAROUSEL_MAX_QUESTIONS),
   })
-  .superRefine(({ questions, layout }, ctx) => {
-    if (layout !== "carousel" && questions.length > FORM_MAX_QUESTIONS)
-      ctx.addIssue({
-        code: "custom",
-        path: ["questions"],
-        message: `Ask at most ${FORM_MAX_QUESTIONS} questions at once, or set layout to "carousel" for up to ${CAROUSEL_MAX_QUESTIONS}.`,
-      });
+  .superRefine(({ questions }, ctx) => {
     const ids = new Set<string>();
     questions.forEach((q, index) => {
       const issue = (message: string) => ctx.addIssue({ code: "custom", path: ["questions", index], message });
@@ -90,14 +57,18 @@ export const questionsInputSchema = z
       if (choice && !q.options?.length) issue(`Question ${q.id} needs at least one option.`);
       if (!choice && (q.options !== undefined || q.allow_other !== undefined))
         issue("Only choice questions accept options or allow_other.");
-      if (q.options && new Set(q.options.map((option) => option.value)).size !== q.options.length)
-        issue("Use unique option values.");
+      if (q.options && new Set(q.options.map(optionValue)).size !== q.options.length)
+        issue("Use unique option labels or values.");
       if (q.type === "select" && (q.options?.filter((option) => option.recommended).length ?? 0) > 1)
         issue("Recommend at most one option for a single-choice question.");
     });
   });
 
 type QuestionsInput = z.infer<typeof questionsInputSchema>;
+type QuestionOption = NonNullable<QuestionsInput["questions"][number]["options"]>[number];
+
+/** An option answers with its value, or with its label when it has none. */
+const optionValue = (option: QuestionOption) => option.value ?? option.label;
 
 export function questionRequest(input: QuestionsInput): FormElicitation {
   const properties: Record<string, ElicitationPrimitiveSchema> = Object.create(null);
@@ -106,7 +77,8 @@ export function questionRequest(input: QuestionsInput): FormElicitation {
   for (const q of input.questions) {
     const common = { title: q.label, ...(q.description ? { description: q.description } : {}) };
     const allowOther = q.allow_other !== false;
-    const options = q.options?.map((option) => ({ const: option.value, title: option.label })) ?? [];
+    const choices = q.options?.map((option) => ({ ...option, value: optionValue(option) }));
+    const options = choices?.map((option) => ({ const: option.value, title: option.label })) ?? [];
     switch (q.type) {
       case "boolean":
         properties[q.id] = { ...common, type: "boolean" };
@@ -116,11 +88,11 @@ export function questionRequest(input: QuestionsInput): FormElicitation {
         break;
       case "select":
         properties[q.id] = { ...common, type: "string", ...(!allowOther && { oneOf: options }) };
-        fields[q.id] = { options: q.options, allowOther };
+        fields[q.id] = { options: choices, allowOther };
         break;
       case "multi_select":
         properties[q.id] = { ...common, type: "array", items: allowOther ? { type: "string" } : { anyOf: options } };
-        fields[q.id] = { options: q.options, allowOther };
+        fields[q.id] = { options: choices, allowOther };
         break;
       default:
         properties[q.id] = { ...common, type: "string" };
@@ -134,7 +106,8 @@ export function questionRequest(input: QuestionsInput): FormElicitation {
       kind: "questions",
       fieldOrder: input.questions.map((q) => q.id),
       fields,
-      ...(input.layout === "carousel" ? { layout: "carousel" as const } : {}),
+      // More questions than fit one form go one at a time, with a review before submitting.
+      ...(input.questions.length > FORM_MAX_QUESTIONS ? { layout: "carousel" as const } : {}),
     },
   };
 }
@@ -163,7 +136,9 @@ function readResult(result?: ContentPart[]) {
 
 function answerLabel(value: ElicitationValue, options?: QuestionsInput["questions"][number]["options"]): string {
   const label = (value: string) => {
-    const option = Array.isArray(options) ? options.find((option) => option?.value === value) : undefined;
+    const option = Array.isArray(options)
+      ? options.find((option) => (option?.value ?? option?.label) === value)
+      : undefined;
     return typeof option?.label === "string" ? option.label : value;
   };
   return typeof value === "boolean"
@@ -181,8 +156,7 @@ const escapeMarkdown = (value: string) => value.replace(/[\r\n]+/g, " ").replace
 /** Core chat tool. The form shares controls with Inline UI; interrupts own its lifecycle. */
 export const ASK_QUESTIONS_TOOL: Tool = {
   name: "ask_questions",
-  description:
-    'Ask 1–3 concise questions for missing information that materially changes the result. Prefer 2–4 choices with short tradeoff descriptions and, when useful, a recommended option. Users can write their own answer unless choices must be fixed. Recommendations are never preselected. Combine related questions, make routine decisions yourself, and proceed when the request is clear. If more than 3 questions are truly required, set layout to "carousel" (up to 10): the user answers one at a time and reviews everything before submitting. Returns typed answers or a skipped/cancelled result.',
+  description: `Ask the user for missing information that materially changes the result, preferably in one question. Up to ${FORM_MAX_QUESTIONS} questions share a form; up to ${CAROUSEL_MAX_QUESTIONS}, when truly needed, come one at a time. Offer choices with short tradeoffs and recommend at most one. Make routine decisions yourself and proceed when the request is clear. Returns the answers, or that the user skipped or cancelled.`,
   inputSchema: questionsInputSchema,
   display: {
     header: (args, state) => {
@@ -229,7 +203,9 @@ export const ASK_QUESTIONS_TOOL: Tool = {
           code: result.action === "decline" ? "Questions skipped." : "Questions cancelled.",
           language: "markdown",
         };
-      const questions = questionsInputSchema.safeParse(args).data?.questions ?? [];
+      // Calls saved before the layout followed the question count still name one.
+      const { layout: _layout, ...current } = args ?? {};
+      const questions = questionsInputSchema.safeParse(current).data?.questions ?? [];
       const lines = Object.entries(result.answers).map(([id, value]) => {
         const question = questions.find((q) => q.id === id);
         return `**${escapeMarkdown(question?.label ?? id)}**  \n${escapeMarkdown(answerLabel(value, question?.options))}`;

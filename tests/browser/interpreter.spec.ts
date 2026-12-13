@@ -893,10 +893,9 @@ test("production file tools preserve BOM/CRLF through OPFS and accept their own 
   expect(JSON.stringify(result.created)).toContain("success");
   expect(JSON.stringify(result.edited)).not.toContain("changed since");
   expect(result.file?.content).toBe("\uFEFFALPHA\r\nbeta\r\n");
-  const format = { utf8_bom: true, line_endings: "CRLF" };
-  expect(JSON.parse(result.created[0].content).text_formats).toEqual({ "/bom.txt": format });
-  expect(JSON.parse(result.edited[0].content).text_formats).toEqual({ "/bom.txt": format });
-  expect(result.read[0].content).toContain("[UTF-8 BOM: yes; line endings: CRLF]");
+  expect(JSON.parse(result.created[0].content)).toMatchObject({ success: true, created: ["/bom.txt"] });
+  expect(JSON.parse(result.edited[0].content)).toMatchObject({ success: true, paths: ["/bom.txt"] });
+  expect(result.read[0].content).toContain("[UTF-8 BOM; CRLF line endings]");
   expect(result.listed[0].content).toContain("# 1 files");
   expect(result.listed[0].content).toContain("/bom.txt");
 });

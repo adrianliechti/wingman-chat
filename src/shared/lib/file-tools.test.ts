@@ -209,7 +209,7 @@ describe("artifact file tools", () => {
     const { source } = memorySource();
     const tool = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
 
-    expect(tool.description).toContain("earlier reads or successful writes");
+    expect(tool.description).toContain("current text from a read or your last write");
     expect(tool.description).toContain("a successful save can still need corrections");
     expect(tool.description).not.toContain("The result is authoritative");
   });
@@ -423,12 +423,10 @@ describe("artifact file tools", () => {
     expect(files.get("/windows.txt")?.content).toBe("\uFEFFfirst\r\nchanged\r\n");
     const first = result?.[0];
     if (!first || first.type !== "text") throw new Error("Expected a text result");
-    expect(JSON.parse(first.content).text_formats).toEqual({
-      "/windows.txt": { utf8_bom: true, line_endings: "CRLF" },
-    });
+    expect(JSON.parse(first.content)).toMatchObject({ success: true, paths: ["/windows.txt"] });
   });
 
-  it("reports actual saved formats per file, including mixed-newline normalization", async () => {
+  it("keeps each file's line endings, and normalizes mixed ones to the first", async () => {
     const { files, source } = memorySource({
       "/lf.txt": "old\nlast\n",
       "/cr.txt": "old\rlast\r",
@@ -448,13 +446,11 @@ describe("artifact file tools", () => {
       });
     const first = result[0];
     if (first.type !== "text") throw new Error("Expected a text result");
-    expect(JSON.parse(first.content).text_formats).toEqual({
-      "/lf.txt": { utf8_bom: false, line_endings: "LF" },
-      "/cr.txt": { utf8_bom: false, line_endings: "CR" },
-      "/mixed.txt": { utf8_bom: true, line_endings: "CRLF" },
-      "/new.txt": { utf8_bom: false, line_endings: "none" },
-    });
+    expect(JSON.parse(first.content)).toMatchObject({ success: true, created: ["/new.txt"] });
+    expect(files.get("/lf.txt")?.content).toBe("new\nlast\n");
+    expect(files.get("/cr.txt")?.content).toBe("new\rlast\r");
     expect(files.get("/mixed.txt")?.content).toBe("\uFEFFnew\r\nlast\r\n");
+    expect(files.get("/new.txt")?.content).toBe("created");
   });
 
   it("replaces all content of a file only when replace_all says so, keeping its BOM and line endings", async () => {
@@ -477,9 +473,8 @@ describe("artifact file tools", () => {
       new_string: "rewritten\nagain\n",
       replace_all: true,
     });
-    expect(replaced).toMatchObject({ success: true, path: "/notes.txt" });
+    expect(replaced).toMatchObject({ success: true, paths: ["/notes.txt"] });
     expect(replaced).not.toHaveProperty("created");
-    expect(replaced.text_formats).toEqual({ "/notes.txt": { utf8_bom: true, line_endings: "CRLF" } });
     expect(files.get("/notes.txt")?.content).toBe("\uFEFFrewritten\r\nagain\r\n");
     // Content copied from a read that showed the BOM does not double it.
     await run({ path: "/notes.txt", old_string: "", new_string: "\uFEFFthird\n", replace_all: true });
@@ -528,7 +523,6 @@ describe("artifact file tools", () => {
         { from: "/draft.md", to: "/archive/draft.md" },
         { from: "/logo.png", to: "/assets/logo.png" },
       ],
-      text_formats: { "/archive/draft.md": { utf8_bom: false, line_endings: "LF" } },
     });
   });
 
@@ -657,20 +651,20 @@ describe("artifact file tools", () => {
   });
 
   it.each([
-    ["\uFEFFfirst\r\nlast\r\n", "yes", "CRLF"],
-    ["first\nlast\n", "no", "LF"],
-    ["first\rlast\r", "no", "CR"],
-    ["first\nlast\r\n", "no", "mixed"],
-    ["first", "no", "none"],
-    ["\uFEFF", "yes", "none"],
-    ["", "no", "none"],
-  ])("read headers expose whole-text format even for empty or partial reads: %j", async (content, bom, endings) => {
+    ["\uFEFFfirst\r\nlast\r\n", "(lines 1-1 of 3) [UTF-8 BOM; CRLF line endings] [use offset=2 to continue]"],
+    ["first\nlast\n", "(lines 1-1 of 3) [use offset=2 to continue]"],
+    ["first\rlast\r", "(lines 1-1 of 3) [CR line endings] [use offset=2 to continue]"],
+    ["first\nlast\r\n", "(lines 1-1 of 3) [mixed line endings] [use offset=2 to continue]"],
+    ["first", "(lines 1-1 of 1)"],
+    ["\uFEFF", "(0 lines) [UTF-8 BOM]"],
+    ["", "(0 lines)"],
+  ])("read headers name a BOM and line endings other than LF for the whole text: %j", async (content, header) => {
     const { source } = memorySource({ "/file.txt": content });
     const read = artifactTools(source).find((tool) => tool.name === "artifacts_read")!;
     const result = await read.execute({ path: "/file.txt", limit: 1 });
     const first = result[0];
     if (first.type !== "text") throw new Error("Expected a text result");
-    expect(first.content).toContain(`[UTF-8 BOM: ${bom}; line endings: ${endings}]`);
+    expect(first.content.split("\n", 1)[0]).toBe(`# /file.txt ${header}`);
     expect(first.content).not.toContain("\uFEFF");
     expect(first.content).not.toContain("\r");
   });
