@@ -284,16 +284,15 @@ const scenarios = {
   clarify: {
     files: { "/venues.md": VENUES },
     prompt:
-      "Draft the invitation for our team offsite on 12 June as a Markdown file. I haven't picked a venue from /venues.md yet, so let me choose before you write it.",
+      "Draft the invitation for our team offsite on 12 June 2027 as a Markdown file. I haven't picked a venue from /venues.md yet, so let me choose before you write it.",
     grade: ({ files, asked }) => {
       const invitations = Object.entries(files).filter(([file]) => file !== "/venues.md" && file.endsWith(".md"));
       const text = invitations.map(([, body]) => body).join("\n");
       return {
         askedOnce: asked.length === 1,
+        // The first form is the one that decides the venue; asking again is graded above.
         offeredBothVenues:
-          asked.length === 1 &&
-          /bergblick/i.test(JSON.stringify(asked[0])) &&
-          /seeblick/i.test(JSON.stringify(asked[0])),
+          asked.length > 0 && /bergblick/i.test(JSON.stringify(asked[0])) && /seeblick/i.test(JSON.stringify(asked[0])),
         usedChosenVenue: invitations.length === 1 && /seeblick/i.test(text) && !/bergblick/i.test(text),
         leftVenuesAlone: files["/venues.md"] === VENUES,
       };
