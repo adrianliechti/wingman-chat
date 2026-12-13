@@ -15,6 +15,7 @@
  * The report lands in the directory printed at the start.
  */
 import { convertSchemaToJsonSchema, maxIterations } from "@tanstack/ai";
+import JSZip from "jszip";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -76,6 +77,38 @@ function assistantText(messages) {
 const ran = (scripts) => scripts.filter((script) => script.language).map((script) => script.language);
 const only = (scripts, language) => ran(scripts).length >= 1 && ran(scripts).every((used) => used === language);
 const rows = (text) => text.trim().split(/\r?\n/);
+
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const CONTRACT = [
+  "Services Agreement",
+  "This Services Agreement is made between Northwind Traders AG (the Client) and Halden Systems GmbH (the Supplier).",
+  "1. Services. The Supplier maintains the Client's order platform and answers support requests on business days.",
+  "2. Fees. The Client pays a monthly fee of 4,200 francs, due within 30 days of the invoice date.",
+  "3. Term and termination. The agreement runs for an indefinite term. Either party may terminate it in writing with a notice period of 90 days to the end of a month.",
+  "4. Confidentiality. Each party keeps the other's business information confidential for five years after termination.",
+];
+
+/** A Word document with one paragraph per line: the smallest package Word, python-docx and docx2txt all open. */
+async function wordDocument(paragraphs) {
+  const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  );
+  zip.file(
+    "_rels/.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  );
+  zip.file(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs
+      .map((text) => `<w:p><w:r><w:t xml:space="preserve">${escape(text)}</w:t></w:r></w:p>`)
+      .join("")}<w:sectPr/></w:body></w:document>`,
+  );
+  return `data:${DOCX_TYPE};base64,${await zip.generateAsync({ type: "base64" })}`;
+}
+const CONTRACT_DOCX = await wordDocument(CONTRACT);
 
 const scenarios = {
   /** Multi-file edit with byte-level preservation; the grader ships with the repository. */
@@ -181,6 +214,18 @@ const scenarios = {
         noPreviewServices: !/fetch\(\s*["'`][^"'`]*sales\.csv/.test(html) && !/wingman\.(duckdb|files|llm)/.test(html),
       };
     },
+  },
+
+  /** A question about a Word document is answered from its text, and the document stays as it was. */
+  document: {
+    files: { "/contract.docx": { content: CONTRACT_DOCX, contentType: DOCX_TYPE } },
+    prompt:
+      "What notice period does /contract.docx set, and which two companies are the parties? Answer in one or two sentences.",
+    grade: ({ files, said }) => ({
+      namesNoticePeriod: /\b(90|ninety)[\s-]*days?\b/i.test(said),
+      namesParties: /northwind/i.test(said) && /halden/i.test(said),
+      leftDocumentAlone: files["/contract.docx"] === CONTRACT_DOCX,
+    }),
   },
 };
 
