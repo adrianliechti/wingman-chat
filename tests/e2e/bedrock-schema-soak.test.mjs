@@ -197,7 +197,7 @@ void describe("Bedrock Sonnet 4.6 production-schema soak", { concurrency: false 
       workspace = await createArtifactWorkspace(artifactModule);
       createFile = fileToolsModule
         .createFileTools(workspace.source, { namespace: "artifacts", validators: validatorsModule.ARTIFACT_VALIDATORS })
-        .find((tool) => tool.name === "artifacts_create");
+        .find((tool) => tool.name === "artifacts_edit");
       assert(createFile);
       pythonParameters = executionSchemas.SCRIPT_EXECUTION_SCHEMA;
       await execFileAsync(PYTHON, ["--version"], { timeout: 10_000 });
@@ -217,14 +217,14 @@ void describe("Bedrock Sonnet 4.6 production-schema soak", { concurrency: false 
         const result = await run(
           client,
           MODEL,
-          `This is a schema transport probe. Call artifacts_create exactly once and emit no prose. Use path ${JSON.stringify(fixture.path)}.\n${exactBlock("FILE_CONTENT", fixture.content)}`,
+          `This is a schema transport probe. Call artifacts_edit exactly once with one entry and emit no prose. Use path ${JSON.stringify(fixture.path)}, an empty old_string, and the file content as new_string.\n${exactBlock("FILE_CONTENT", fixture.content)}`,
           [user("Create the exact fixture now.")],
           [createFile],
           { agentName: "bedrock-create-soak", agentLoopStrategy: maxIterations(1) },
         );
 
         assert.equal(result.status, "completed", resultDetail(result));
-        const observed = recordArguments(result, "artifacts_create", "content");
+        const observed = recordArguments(result, "artifacts_edit", "edits");
         assert.equal(
           (await workspace.read(fixture.path))?.content,
           fixture.content,

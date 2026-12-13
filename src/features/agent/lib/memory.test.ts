@@ -338,20 +338,29 @@ describe("one-time model migration", () => {
   });
 });
 
+/** Arguments that write a whole note: a new one, or with `replace` all of an existing one. */
+const noteEdit = (path: string, content: string, replace = false) => ({
+  edits: [{ path, old_string: "", new_string: content, replace_all: replace }],
+});
+
 describe("existing file tools at the memory mount", () => {
   it("supports memory with artifacts disabled, enforces explicit reads, and retains run provenance", async () => {
     const tools = mountMemoryFiles([], manager());
-    expect(tools).toHaveLength(7);
-    expect(await fileTool(tools, "create", { path: "/.memory/pref.md", content: "Prefer German." })).toContain(
-      "success",
-    );
+    expect(tools.map((tool) => tool.name.slice("artifacts_".length))).toEqual([
+      "read",
+      "edit",
+      "delete",
+      "grep",
+      "glob",
+    ]);
+    expect(await fileTool(tools, "edit", noteEdit("/.memory/pref.md", "Prefer German."))).toContain("success");
     const note = parseMemoryDocument((await manager().snapshot()).files.get("pref.md")!);
     expect(note.metadata.sources).toEqual([{ resource: "wingman://chats/chat/runs/run" }]);
     const other = mountMemoryFiles([], manager());
-    expect(await fileTool(other, "create", { path: "/.memory/pref.md", content: "Overwrite" })).toContain(
+    expect(await fileTool(other, "edit", noteEdit("/.memory/pref.md", "Overwrite", true))).toContain(
       "Read /.memory/pref.md",
     );
-    expect(await fileTool(other, "create", { path: "/.memory/pref.md", content: "Retry without read" })).toContain(
+    expect(await fileTool(other, "edit", noteEdit("/.memory/pref.md", "Retry without read", true))).toContain(
       "Read /.memory/pref.md",
     );
     expect(await fileTool(other, "read", { path: "/.memory/pref.md" })).toContain("German");
@@ -360,7 +369,16 @@ describe("existing file tools at the memory mount", () => {
         edits: [{ path: "/.memory/pref.md", old_string: "German", new_string: "English" }],
       }),
     ).toContain("success");
-    expect(await fileTool(other, "create", { path: "/report.md", content: "Report" })).toContain("Only /.memory/");
+    expect(await fileTool(other, "edit", noteEdit("/report.md", "Report"))).toContain("Only /.memory/");
+    // A note moves within the mount; it cannot leave it.
+    const moved = (to: string) => ({
+      edits: [{ path: "/.memory/pref.md", old_string: "", new_string: "", move_to: to }],
+    });
+    expect(await fileTool(other, "edit", moved("/report.md"))).toContain("cannot span");
+    expect(await fileTool(other, "edit", moved("/.memory/preferences/language.md"))).toContain("success");
+    expect([...(await manager().snapshot()).files.keys()].filter((path) => !path.endsWith("index.md"))).toEqual([
+      "preferences/language.md",
+    ]);
   });
 
   it("isolates artifacts, refuses mixed batches and child writes, bounds search, and skips deliverable metadata", async () => {
@@ -381,9 +399,9 @@ describe("existing file tools at the memory mount", () => {
       }),
     ).toContain("cannot span");
     const child = { invocationContext: { subagentRunId: "child" } } as unknown as ToolContext;
-    expect(await fileTool(tools, "create", { path: "/.memory/a.md", content: "Memory" }, child)).toContain("read-only");
+    expect(await fileTool(tools, "edit", noteEdit("/.memory/a.md", "Memory"), child)).toContain("read-only");
     const setMeta = vi.fn();
-    await fileTool(tools, "create", { path: "/.memory/a.md", content: "Line useful\n".repeat(450) }, { setMeta });
+    await fileTool(tools, "edit", noteEdit("/.memory/a.md", "Line useful\n".repeat(450)), { setMeta });
     expect(setMeta).not.toHaveBeenCalled();
     const output = await fileTool(tools, "grep", { path: "/.memory", pattern: "Line", head_limit: 0 });
     expect(bytes(output)).toBeLessThanOrEqual(8192);

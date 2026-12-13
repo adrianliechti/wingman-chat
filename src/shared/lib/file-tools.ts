@@ -4,13 +4,14 @@ import { z } from "zod";
  *
  * Produces a canonical set of namespaced file tools over a pluggable source.
  * Read-only sources get read/grep/glob; writable sources additionally get
- * create/edit/delete/move. The same schemas are used for every file space.
+ * edit, which also creates and moves files, and delete. The same schemas are
+ * used for every file space.
  */
 
 import { FilePen, FilePlus2, FileSearch, FileText, FolderInput, Search, Trash2 } from "lucide-react";
 import { artifactDelta, type ArtifactMutation } from "../types/artifact";
 import type { ContentPart } from "@tanstack/ai";
-import type { Tool, ToolContext } from "../types/chat";
+import type { Tool, ToolContext, ToolDisplay } from "../types/chat";
 import type { File, FileEntry } from "../types/file";
 import {
   type ArtifactValidationResult,
@@ -118,19 +119,6 @@ function resolveOptions(options: FileToolsOptions): ResolvedFileToolsOptions {
     ...options,
     namespace,
     spaceName: options.spaceName?.trim() || namespace,
-  };
-}
-
-function validationDetails(result: ArtifactValidationResult):
-  | {
-      errors?: string[];
-      warnings?: string[];
-    }
-  | undefined {
-  if (!result.errors.length && !result.warnings.length) return undefined;
-  return {
-    errors: result.errors.length ? result.errors.map(formatArtifactValidationIssue) : undefined,
-    warnings: result.warnings.length ? result.warnings.map(formatArtifactValidationIssue) : undefined,
   };
 }
 
@@ -245,82 +233,20 @@ function createReadTool(source: ReadonlyFileSource, opts: ResolvedFileToolsOptio
   };
 }
 
-function createWriteTool(source: WritableFileSource, opts: ResolvedFileToolsOptions): Tool {
-  return {
-    name: toolName(opts, "create"),
-    display: {
-      header: (args, state) => ({
-        icon: FilePlus2,
-        label: state.error ? "Create failed" : state.running ? "Creating file…" : "Created file",
-        preview: toolPreviewPath(toolArgumentPath(args)),
-      }),
-      // Show just the file content (the path is the header preview), highlighted by extension.
-      input: (args) => {
-        const content = typeof args?.content === "string" ? args.content : undefined;
-        if (!content) return [];
-        const path = toolArgumentPath(args);
-        return [{ code: content, language: path ? artifactLanguage(path) : "text" }];
-      },
-    },
-    description: `Write one complete file in the ${opts.spaceName}: a new file or a deliberate full rewrite, replacing any file at that path. Read existing content first unless earlier reads or successful writes established it. Use ${toolName(opts, "edit")} for targeted or multi-file changes. Structured formats are validated after saving: a successful save can still need corrections.`,
-    inputSchema: z.strictObject({
-      path: z.string().describe("Absolute virtual path, such as /data/output.csv."),
-      content: z.string().describe("Complete file content."),
-    }),
-    execute: async (args: Record<string, unknown>, execution) => {
-      const context = execution?.context;
-      const path = toolArgumentPath(args);
-      if (!path) {
-        return error('path is required and must be a string like "/script.py"');
-      }
-      // Empty strings remain valid; non-string values are never guessed or stringified.
-      const content = typeof args.content === "string" ? args.content : undefined;
-      if (content === undefined) return error("content is required and must be a string holding the full file text");
-
-      let operation: "create" | "update" = "create";
-      let resultPath = path;
-      try {
-        const existing = await source.read(path);
-        operation = existing ? "update" : "create";
-        const writeResult = await source.write(path, content);
-        const mutations = resolvedMutations(writeResult, {
-          operation,
-          path,
-          size: new TextEncoder().encode(content).byteLength,
-        });
-        resultPath = mutations[0]?.path ?? existing?.path ?? path;
-        publishArtifactDelta(context, mutations);
-      } catch (writeError) {
-        return error(errorMessage(writeError));
-      }
-      const validation = await validateWrite(resultPath, content, undefined, opts);
-      const verb = operation === "create" ? "created" : "updated";
-      return text(
-        JSON.stringify({
-          success: true,
-          message: validation.errors.length
-            ? `File ${verb}: ${resultPath}. It was saved with validation errors; fix them in a follow-up edit.`
-            : `File ${verb}: ${resultPath}`,
-          operation,
-          path: resultPath,
-          text_format: isDataUrl(content) ? undefined : textFormat(content),
-          validation: validationDetails(validation),
-        }),
-      );
-    },
-  };
-}
-
 // ---------------------------------------------------------------------------
 // edit helpers
 // ---------------------------------------------------------------------------
 
-/** A single file-scoped find/replace operation parsed from the tool arguments. */
+/** One entry of an edit batch, parsed from the tool arguments. */
 interface FileEditOp {
   path: string;
   find: string;
   replace: string;
   replaceAll: boolean;
+  /** Line endings new_string arrived with; a new file keeps them. */
+  lineEnding: "\n" | "\r\n" | "\r";
+  /** Where the entry moves the file once its replacement applied. */
+  moveTo?: string;
   /** Original position in the model-supplied batch, used in actionable errors. */
   index: number;
 }
@@ -498,11 +424,20 @@ function parseEdits(args: Record<string, unknown>): { edits: FileEditOp[] } | { 
     if (o.replace_all !== undefined && typeof o.replace_all !== "boolean") {
       return { error: `edits[${i}].replace_all must be a boolean when provided.` };
     }
+    // Models fill optional fields with empty values; only a real path asks for a move.
+    let moveTo: string | undefined;
+    if (o.move_to !== undefined && o.move_to !== null && o.move_to !== "") {
+      moveTo = typeof o.move_to === "string" ? normalizeArtifactPath(o.move_to) : undefined;
+      if (!moveTo || moveTo === "/") return { error: `edits[${i}].move_to must be a valid file path.` };
+      if (moveTo === path) return { error: `edits[${i}].move_to is the path the file already has.` };
+    }
     edits.push({
       path,
       find: find.replace(/\r\n?/g, "\n"),
       replace: replace.replace(/\r\n?/g, "\n"),
       replaceAll: o.replace_all === true,
+      lineEnding: editLineEnding(replace),
+      moveTo,
       index: i,
     });
   }
@@ -525,9 +460,10 @@ function applyEdits(
 
   for (const edit of edits) {
     if (edit.find === "") {
-      if (next.trim() !== "") {
+      // Wingman Agent refuses to replace content it was not shown; replace_all states the intent here.
+      if (next.trim() !== "" && !edit.replaceAll) {
         return {
-          error: `edits[${edit.index}]: old_string may be empty only when creating a file or replacing an empty file.`,
+          error: `edits[${edit.index}]: the file already has content. Replace specific text, or set replace_all with an empty old_string to replace all of it.`,
         };
       }
       next = edit.replace;
@@ -590,25 +526,39 @@ function restoreLineEndings(content: string, lineEnding: "\n" | "\r\n" | "\r"): 
   return lineEnding === "\n" ? content : content.replaceAll("\n", lineEnding);
 }
 
-interface StagedFileEdit {
+/** A file as the batch has left it so far; storage changes only once every entry applied. */
+interface StagedFile {
+  /** Path the file was stored at when the batch reached it, with that content; both unset for a new file. */
+  from?: string;
+  origin?: File;
   path: string;
-  before: File | undefined;
-  after: File;
-  validation: ArtifactValidationResult;
+  /** Why the content cannot be edited (a data URL, or over the size limit); such a file can still move. */
+  locked?: string;
+  bom: boolean;
+  lineEnding: "\n" | "\r\n" | "\r";
+  /** Text without the BOM, newlines as LF. */
+  body: string;
   usedFuzzy: boolean;
   spans: number;
+  /** The entry that last moved the file, for errors about where it ended up. */
+  movedBy?: number;
 }
 
-function batchValidationDetails(staged: readonly StagedFileEdit[]):
+function stagedContent(file: StagedFile): string {
+  if (file.locked) return file.origin?.content ?? "";
+  return `${file.bom ? "\uFEFF" : ""}${restoreLineEndings(file.body, file.lineEnding)}`;
+}
+
+function batchValidationDetails(results: ReadonlyArray<{ path: string; validation: ArtifactValidationResult }>):
   | {
       errors?: string[];
       warnings?: string[];
     }
   | undefined {
-  const errors = staged.flatMap(({ path, validation }) =>
+  const errors = results.flatMap(({ path, validation }) =>
     validation.errors.map((issue) => `${path}: ${formatArtifactValidationIssue(issue)}`),
   );
-  const warnings = staged.flatMap(({ path, validation }) =>
+  const warnings = results.flatMap(({ path, validation }) =>
     validation.warnings.map((issue) => `${path}: ${formatArtifactValidationIssue(issue)}`),
   );
   if (errors.length === 0 && warnings.length === 0) return undefined;
@@ -618,14 +568,17 @@ function batchValidationDetails(staged: readonly StagedFileEdit[]):
   };
 }
 
+function editEntries(args: Record<string, unknown> | null): Record<string, unknown>[] {
+  const edits = Array.isArray(args?.edits) ? args.edits : [];
+  return edits.filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === "object");
+}
+
 function editPaths(args: Record<string, unknown> | null): string[] {
   if (!args) return [];
-  const edits = Array.isArray(args.edits) ? args.edits : [];
   const paths = [
     ...new Set(
-      edits.flatMap((entry) => {
-        if (!entry || typeof entry !== "object") return [];
-        const path = normalizeArtifactPath(toolArgumentPath(entry as Record<string, unknown>));
+      editEntries(args).flatMap((entry) => {
+        const path = normalizeArtifactPath(toolArgumentPath(entry));
         return path ? [path] : [];
       }),
     ),
@@ -635,31 +588,61 @@ function editPaths(args: Record<string, unknown> | null): string[] {
   return path ? [path] : [];
 }
 
+/** What a batch amounts to when every entry does the same thing; mixed batches are edits. */
+export function editKind(args: Record<string, unknown> | null): "create" | "move" | "edit" {
+  const entries = editEntries(args);
+  if (!entries.length) return "edit";
+  const moves = (entry: Record<string, unknown>) => typeof entry.move_to === "string" && entry.move_to !== "";
+  if (entries.every((entry) => entry.old_string === "" && entry.new_string === "" && moves(entry))) return "move";
+  if (entries.every((entry) => entry.old_string === "" && !moves(entry) && entry.replace_all !== true)) return "create";
+  return "edit";
+}
+
+const EDIT_LABELS = {
+  create: { icon: FilePlus2, failed: "Create failed", running: "Creating", done: "Created" },
+  move: { icon: FolderInput, failed: "Move failed", running: "Moving", done: "Moved" },
+  edit: { icon: FilePen, failed: "Edit failed", running: "Editing", done: "Edited" },
+};
+
 function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptions): Tool {
   return {
     name: toolName(opts, "edit"),
     display: {
       header: (args, state) => {
+        const kind = editKind(args);
+        const labels = EDIT_LABELS[kind];
         const paths = editPaths(args);
-        const multiple = paths.length > 1;
+        const noun = paths.length > 1 ? "files" : "file";
+        const entries = editEntries(args);
+        const to = kind === "move" && entries.length === 1 ? toolPreviewPath(entries[0].move_to) : null;
         return {
-          icon: FilePen,
-          label: state.error
-            ? "Edit failed"
-            : state.running
-              ? multiple
-                ? "Editing files…"
-                : "Editing file…"
-              : multiple
-                ? "Edited files"
-                : "Edited file",
-          preview: toolPreviewList(paths, "files"),
+          icon: labels.icon,
+          label: state.error ? labels.failed : state.running ? `${labels.running} ${noun}…` : `${labels.done} ${noun}`,
+          preview: to && paths.length === 1 ? `${paths[0]} → ${to}` : toolPreviewList(paths, "files"),
         };
+      },
+      // Whole-file content reads as the file (the path is the header preview); other entries keep the arguments view.
+      input: (args) => {
+        const entries = editEntries(args);
+        const whole = entries.every((entry) => entry.old_string === "" && typeof entry.new_string === "string");
+        if (!entries.length || !whole || editKind(args) === "move") return null;
+        return entries.flatMap((entry) => {
+          const path = toolArgumentPath(entry);
+          if (!entry.new_string) return [];
+          return [
+            {
+              code: entry.new_string as string,
+              language: path ? artifactLanguage(path) : "text",
+              name: entries.length > 1 ? (path ?? undefined) : undefined,
+            },
+          ];
+        });
       },
     },
     description: [
-      `Create or edit text files in the ${opts.spaceName} with exact string replacements. Entries apply in order as one atomic batch: if one fails, no file changes. Batch every change you already know.`,
-      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set; an empty old_string creates a file or fills an empty one.`,
+      `Create, edit and move files in the ${opts.spaceName}. Entries apply in order as one atomic batch: if one fails, no file changes. Batch every change you already know.`,
+      `Match current text from earlier reads or successful writes, without ${toolName(opts, "read")}'s line-number prefixes. old_string must occur exactly once unless replace_all is set. An empty old_string creates a file or fills an empty one; with replace_all it replaces all content of a file you have read.`,
+      "move_to moves or renames the file once the entry's replacement applied. With both strings empty the entry only moves, which also works for binary files and folders.",
       "Minor whitespace, quote and dash differences are tolerated. An existing UTF-8 BOM and uniform line endings are preserved. Structured formats are validated after saving: a successful save can still need corrections.",
     ].join("\n"),
     inputSchema: z.strictObject({
@@ -667,9 +650,10 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
         .array(
           z.strictObject({
             path: z.string().describe("Absolute virtual path, such as /report.md."),
-            old_string: z.string().describe("Exact text to replace; empty to create a file."),
-            new_string: z.string().describe("Replacement text, or the new file's complete content."),
+            old_string: z.string().describe("Exact text to replace; empty to create a file or only move one."),
+            new_string: z.string().describe("Replacement text, or the file's complete content."),
             replace_all: z.boolean().default(false).describe("Replace every occurrence.").optional(),
+            move_to: z.string().describe("New path for the file; nothing may exist there.").optional(),
           }),
         )
         .min(1),
@@ -679,81 +663,200 @@ function createEditTool(source: WritableFileSource, opts: ResolvedFileToolsOptio
       const parsed = parseEdits(args);
       if ("error" in parsed) return error(parsed.error);
 
-      const editsByPath = new Map<string, FileEditOp[]>();
-      for (const edit of parsed.edits) {
-        const entries = editsByPath.get(edit.path) ?? [];
-        entries.push(edit);
-        editsByPath.set(edit.path, entries);
-      }
-
-      const staged: StagedFileEdit[] = [];
-      for (const [path, edits] of editsByPath) {
-        let file: File | undefined;
-        try {
-          file = await source.read(path);
-        } catch (readError) {
-          return error(errorMessage(readError));
+      // null marks a path without a file: never stored, or moved away by an earlier entry.
+      const files = new Map<string, StagedFile | null>();
+      const occupied = new Set<string>();
+      const load = async (path: string): Promise<StagedFile | null> => {
+        const known = files.get(path);
+        if (known !== undefined) return known;
+        const file = await source.read(path);
+        if (!file) {
+          files.set(path, null);
+          return null;
         }
-        if (!file && edits[0].find !== "") {
-          return error(
-            `File not found: ${path}. To create it, make edits[${edits[0].index}].old_string an empty string. No files changed.`,
-          );
-        }
-        if (file && isDataUrl(file.content)) return error(`${path} is a binary file and cannot be text-edited.`);
-        if (file && new TextEncoder().encode(file.content).byteLength > opts.maxEditBytes) {
-          return error(
-            `${path} is larger than the ${opts.maxEditBytes}-byte edit limit. Use an interpreter for deliberate large-file transformations. No files changed.`,
-          );
-        }
-
-        const original = file?.content ?? "";
-        const hasBom = original.startsWith("\uFEFF");
-        const body = hasBom ? original.slice(1) : original;
-        const lineEnding = editLineEnding(body);
-        const normalized = body.replace(/\r\n?/g, "\n");
-        const result = applyEdits(normalized, edits);
-        if ("error" in result) return error(`${result.error.replace(/\.$/, "")} (in ${path}; no files changed).`);
-
-        const content = `${hasBom ? "\uFEFF" : ""}${restoreLineEndings(result.next, lineEnding)}`;
-        if (file && content === original) return error(`Edits made no changes to ${path}. No files changed.`);
-        const after = { path, content, contentType: file?.contentType };
-        staged.push({
+        occupied.add(path);
+        const locked = isDataUrl(file.content)
+          ? `${path} is a binary file and cannot be text-edited; with both strings empty it can still be moved.`
+          : new TextEncoder().encode(file.content).byteLength > opts.maxEditBytes
+            ? `${path} is larger than the ${opts.maxEditBytes}-byte edit limit. Use an interpreter for deliberate large-file transformations.`
+            : undefined;
+        const bom = !locked && file.content.startsWith("\uFEFF");
+        const text = locked ? "" : bom ? file.content.slice(1) : file.content;
+        const staged: StagedFile = {
+          from: path,
+          origin: file,
           path,
-          before: file,
-          after,
-          validation: await validateWrite(path, content, file?.contentType, opts),
-          usedFuzzy: result.usedFuzzy,
-          spans: result.spans,
-        });
-      }
+          locked,
+          bom,
+          lineEnding: editLineEnding(text),
+          body: text.replace(/\r\n?/g, "\n"),
+          usedFuzzy: false,
+          spans: 0,
+        };
+        files.set(path, staged);
+        return staged;
+      };
+
+      let listed: Promise<string[]> | undefined;
+      /** Files below a folder as the batch has left them so far. */
+      const filesBelow = async (folder: string): Promise<string[]> => {
+        listed ??= source.list().then((entries) => entries.map((entry) => entry.path));
+        const below = (path: string) => path.startsWith(`${folder}/`);
+        return [
+          ...(await listed).filter((path) => below(path) && !files.has(path)),
+          ...[...files].flatMap(([path, file]) => (file && below(path) ? [path] : [])),
+        ];
+      };
+
+      /** Returns why the move cannot happen, if it cannot. */
+      const move = async (file: StagedFile, to: string, index: number): Promise<string | undefined> => {
+        if (await load(to)) return `edits[${index}].move_to: ${to} already exists. No files changed.`;
+        if ((await filesBelow(to)).length) {
+          return `edits[${index}].move_to: ${to} is a folder. Give the complete new path, such as ${to}/${file.path.slice(file.path.lastIndexOf("/") + 1)}. No files changed.`;
+        }
+        files.set(file.path, null);
+        files.set(to, file);
+        file.path = to;
+        file.movedBy = index;
+        return undefined;
+      };
 
       try {
-        const writeResult = await source.writeBatch(staged.map(({ after }) => after));
-        const mutations = Array.isArray(writeResult)
-          ? writeResult
-          : staged.map(({ path, before, after }) => ({
-              operation: before ? ("update" as const) : ("create" as const),
-              path,
-              contentType: after.contentType,
-              size: new TextEncoder().encode(after.content).byteLength,
-            }));
-        publishArtifactDelta(context, mutations);
-      } catch (writeError) {
-        return error(`Artifact batch commit failed: ${errorMessage(writeError)}`);
+        for (const edit of parsed.edits) {
+          let file = await load(edit.path);
+
+          if (edit.moveTo && edit.find === "" && edit.replace === "") {
+            // A folder moves as the files below it, each keeping its place in the tree.
+            const sources = file ? [file.path] : await filesBelow(edit.path);
+            if (!sources.length) return error(`File or folder not found: ${edit.path}. No files changed.`);
+            for (const path of sources) {
+              const moving = await load(path);
+              const failure =
+                moving && (await move(moving, `${edit.moveTo}${path.slice(edit.path.length)}`, edit.index));
+              if (failure) return error(failure);
+            }
+            continue;
+          }
+
+          if (!file) {
+            if (edit.find !== "") {
+              return error(
+                `File not found: ${edit.path}. To create it, make edits[${edit.index}].old_string an empty string. No files changed.`,
+              );
+            }
+            file = { path: edit.path, bom: false, lineEnding: edit.lineEnding, body: "", usedFuzzy: false, spans: 0 };
+            files.set(edit.path, file);
+          }
+          if (file.locked) return error(`${file.locked} No files changed.`);
+          const result = applyEdits(file.body, [edit]);
+          if ("error" in result)
+            return error(`${result.error.replace(/\.$/, "")} (in ${edit.path}; no files changed).`);
+          // The file keeps the BOM it had; a whole-file new_string may repeat it.
+          file.body = file.bom ? result.next.replace(/^\uFEFF/, "") : result.next;
+          file.usedFuzzy ||= result.usedFuzzy;
+          file.spans += result.spans;
+
+          const failure = edit.moveTo && (await move(file, edit.moveTo, edit.index));
+          if (failure) return error(failure);
+        }
+      } catch (readError) {
+        return error(errorMessage(readError));
       }
 
-      const validation = batchValidationDetails(staged);
-      const editCount = parsed.edits.length;
-      const fileCount = staged.length;
-      const matchCount = staged.reduce((total, file) => total + file.spans, 0);
-      const fuzzy = staged.some((file) => file.usedFuzzy) ? "; used normalized matching" : "";
+      const staged = [...files.values()]
+        .filter((file) => file !== null)
+        .map((file) => ({
+          file,
+          content: stagedContent(file),
+          moved: file.from !== undefined && file.from !== file.path,
+        }));
+      for (const { file, content, moved } of staged) {
+        if (file.origin && !moved && content === file.origin.content) {
+          return error(`Edits made no changes to ${file.path}. No files changed.`);
+        }
+        // Moves commit one by one before the writes, so no move may wait on another to clear its destination.
+        if (moved && occupied.has(file.path)) {
+          return error(
+            `edits[${file.movedBy}].move_to: ${file.path} held a file when this call began. Move a file onto a path that another one left in a separate call. No files changed.`,
+          );
+        }
+      }
+
+      const moves = staged.filter(({ moved }) => moved).map(({ file }) => ({ from: file.from!, file }));
+      const writes = staged.filter(({ file, content }) => !file.locked && content !== file.origin?.content);
+      const validations = await Promise.all(
+        staged
+          .filter(({ file }) => !file.locked)
+          .map(async ({ file, content }) => ({
+            path: file.path,
+            validation: await validateWrite(file.path, content, file.origin?.contentType, opts),
+          })),
+      );
+
+      const mutations: ArtifactMutation[] = [];
+      const relocated: Array<{ from: string; to: string }> = [];
+      try {
+        for (const { from, file } of moves) {
+          const result = resolvedMutations(await source.move(from, file.path), {
+            operation: "move",
+            from,
+            path: file.path,
+            contentType: file.origin?.contentType,
+          });
+          if (!result.length) throw new Error(`${from} could not be moved to ${file.path}.`);
+          relocated.push({ from, to: file.path });
+          mutations.push(...result);
+        }
+        if (writes.length) {
+          const result = await source.writeBatch(
+            writes.map(({ file, content }) => ({ path: file.path, content, contentType: file.origin?.contentType })),
+          );
+          mutations.push(
+            ...(Array.isArray(result)
+              ? result
+              : writes.map(({ file, content }) => ({
+                  operation: file.origin ? ("update" as const) : ("create" as const),
+                  path: file.path,
+                  contentType: file.origin?.contentType,
+                  size: new TextEncoder().encode(content).byteLength,
+                }))),
+          );
+        }
+      } catch (commitError) {
+        // The source commits the writes as a whole; moves already made are put back.
+        let restored = true;
+        for (const { from, to } of relocated.reverse()) {
+          const back = await source.move(to, from).catch(() => false as const);
+          if (back === false || (Array.isArray(back) && !back.length)) restored = false;
+        }
+        return error(
+          `Artifact batch commit failed: ${errorMessage(commitError)}${restored ? "" : " Some moves could not be undone: list the files before retrying."}`,
+        );
+      }
+      publishArtifactDelta(context, mutations);
+
+      const count = (total: number, noun: string) => `${total} ${noun}${total === 1 ? "" : "s"}`;
+      const validation = batchValidationDetails(validations);
+      const created = staged.filter(({ file }) => !file.origin).map(({ file }) => file.path);
+      const matchCount = staged.reduce((total, { file }) => total + file.spans, 0);
+      const parts = [
+        `Applied ${count(parsed.edits.length, "edit")}${matchCount ? ` (${count(matchCount, "replacement")})` : ""} across ${count(staged.length, "file")} atomically`,
+        ...(created.length ? [`created ${count(created.length, "file")}`] : []),
+        ...(relocated.length ? [`moved ${count(relocated.length, "file")}`] : []),
+        ...(staged.some(({ file }) => file.usedFuzzy) ? ["used normalized matching"] : []),
+        ...(validation?.errors?.length ? ["saved with validation errors that need a follow-up edit"] : []),
+      ];
       return text(
         JSON.stringify({
           success: true,
-          message: `Applied ${editCount} edit${editCount === 1 ? "" : "s"} (${matchCount} replacement${matchCount === 1 ? "" : "s"}) across ${fileCount} file${fileCount === 1 ? "" : "s"} atomically${fuzzy}${validation?.errors?.length ? "; saved with validation errors that need a follow-up edit" : ""}.`,
-          path: fileCount === 1 ? staged[0].path : undefined,
-          paths: staged.map(({ path }) => path),
-          text_formats: Object.fromEntries(staged.map(({ path, after }) => [path, textFormat(after.content)])),
+          message: `${parts.join("; ")}.`,
+          path: staged.length === 1 ? staged[0].file.path : undefined,
+          paths: staged.map(({ file }) => file.path),
+          created: created.length ? created : undefined,
+          moved: relocated.length ? relocated : undefined,
+          text_formats: Object.fromEntries(
+            staged.filter(({ file }) => !file.locked).map(({ file, content }) => [file.path, textFormat(content)]),
+          ),
           validation,
         }),
       );
@@ -789,58 +892,39 @@ function createDeleteTool(source: WritableFileSource, opts: ResolvedFileToolsOpt
   };
 }
 
-function createMoveTool(source: WritableFileSource, opts: ResolvedFileToolsOptions): Tool {
-  return {
-    name: toolName(opts, "move"),
-    display: {
-      header: (args, state) => {
-        const from = toolPreviewPath(args?.from);
-        const to = toolPreviewPath(args?.to);
-        return {
-          icon: FolderInput,
-          label: state.error ? "Move failed" : state.running ? "Moving file…" : "Moved file",
-          preview: from && to ? `${from} → ${to}` : (from ?? to),
-        };
-      },
-    },
-    description: `Move or rename a file or folder within the ${opts.spaceName}.`,
-    inputSchema: z.strictObject({
-      from: z.string().describe("Source path."),
-      to: z.string().describe("Destination path; it must not exist."),
+/**
+ * How create and move calls render in conversations saved before edit took
+ * over both; nothing offers these tools any more.
+ */
+const RETIRED_FILE_TOOL_DISPLAYS: Record<string, ToolDisplay> = {
+  artifacts_create: {
+    header: (args, state) => ({
+      icon: FilePlus2,
+      label: state.error ? "Create failed" : state.running ? "Creating file…" : "Created file",
+      preview: toolPreviewPath(toolArgumentPath(args)),
     }),
-    execute: async (args: Record<string, unknown>, execution) => {
-      const context = execution?.context;
-      const from = args.from as string;
-      const to = args.to as string;
-      if (!from || !to) return error("Both from and to are required");
-
-      const file = await source.read(from);
-      const moveResult = await source.move(from, to);
-      const mutations = resolvedMutations(moveResult, {
-        operation: "move",
-        from,
-        path: to,
-        contentType: file?.contentType,
-      });
-      if (mutations.length === 0) {
-        return error(`Failed to move from ${from} to ${to}. Source may not exist or destination already exists.`);
-      }
-      publishArtifactDelta(context, mutations);
-      const validation =
-        file && !isDataUrl(file.content) ? await validateWrite(to, file.content, file.contentType, opts) : undefined;
-      return text(
-        JSON.stringify({
-          success: true,
-          message: validation?.errors.length
-            ? `File moved from ${from} to ${to}. It was saved with validation errors; fix them in a follow-up edit.`
-            : `File moved from ${from} to ${to}`,
-          from,
-          to,
-          validation: validation ? validationDetails(validation) : undefined,
-        }),
-      );
+    input: (args) => {
+      const content = typeof args?.content === "string" ? args.content : undefined;
+      if (!content) return [];
+      const path = toolArgumentPath(args);
+      return [{ code: content, language: path ? artifactLanguage(path) : "text" }];
     },
-  };
+  },
+  artifacts_move: {
+    header: (args, state) => {
+      const from = toolPreviewPath(args?.from);
+      const to = toolPreviewPath(args?.to);
+      return {
+        icon: FolderInput,
+        label: state.error ? "Move failed" : state.running ? "Moving file…" : "Moved file",
+        preview: from && to ? `${from} → ${to}` : (from ?? to),
+      };
+    },
+  },
+};
+
+export function retiredFileToolDisplay(name: string): ToolDisplay | undefined {
+  return Object.hasOwn(RETIRED_FILE_TOOL_DISPLAYS, name) ? RETIRED_FILE_TOOL_DISPLAYS[name] : undefined;
 }
 
 type GrepOutputMode = "content" | "files_with_matches" | "count";
@@ -1223,10 +1307,8 @@ export function createFileTools(source: WritableFileSource, options: FileToolsOp
   const opts = resolveOptions(options);
   return [
     createReadTool(source, opts),
-    createWriteTool(source, opts),
     createEditTool(source, opts),
     createDeleteTool(source, opts),
-    createMoveTool(source, opts),
     createGrepTool(source, opts),
     createGlobTool(source, opts),
   ];

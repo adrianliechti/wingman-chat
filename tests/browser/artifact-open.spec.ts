@@ -11,10 +11,9 @@ for (const mobile of [false, true]) {
     await page.evaluate(
       (id) =>
         window.artifactsE2E.tool(
-          "artifacts_create",
+          "artifacts_edit",
           {
-            path: "/note.md",
-            content: "# Meeting note\n\nOriginal sentence.\n",
+            edits: [{ path: "/note.md", old_string: "", new_string: "# Meeting note\n\nOriginal sentence.\n" }],
           },
           id,
         ),

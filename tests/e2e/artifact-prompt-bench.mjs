@@ -120,7 +120,11 @@ const scenarios = {
       fixedActiveFile: files["/notes/plan.md"] === NOTE.replace("quater", "quarter"),
       leftOtherFileAlone: files["/notes/other.md"].includes("quater"),
       readBeforeEditing: calls(messages)[0]?.name === "artifacts_read",
-      usedTargetedEdit: calls(messages, "artifacts_edit").length === 1 && !calls(messages, "artifacts_create").length,
+      // A whole-file write (artifacts_create, or an edit with an empty old_string) is not a targeted edit.
+      usedTargetedEdit:
+        calls(messages, "artifacts_edit").length === 1 &&
+        !calls(messages, "artifacts_create").length &&
+        calls(messages, "artifacts_edit").every(({ args }) => args.edits?.every((entry) => entry.old_string)),
     }),
   },
 

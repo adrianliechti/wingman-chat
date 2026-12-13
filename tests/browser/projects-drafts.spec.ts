@@ -324,7 +324,9 @@ test("a generated artifact can be saved to the project and read in another chat"
   await composer(page).press("Enter");
   await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
   await page.evaluate(() =>
-    window.reactUiE2E.callTool("artifacts_create", { path: "/report.txt", content: "Generated report: 42" }),
+    window.reactUiE2E.callTool("artifacts_edit", {
+      edits: [{ path: "/report.txt", old_string: "", new_string: "Generated report: 42" }],
+    }),
   );
   await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
   await page.evaluate(() => window.reactUiE2E.finish("Report ready."));

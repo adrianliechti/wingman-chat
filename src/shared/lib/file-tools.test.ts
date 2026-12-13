@@ -57,7 +57,7 @@ describe("artifact file tools", () => {
     const { files, source } = memorySource();
     const tools = artifactTools(source);
     const tool = (operation: string) => tools.find((item) => item.name === `artifacts_${operation}`)!;
-    await tool("create").execute({ file_path: "/legacy.txt", content: "before" });
+    await tool("edit").execute({ edits: [{ file_path: "/legacy.txt", old_string: "", new_string: "before" }] });
     expect(JSON.stringify(await tool("read").execute({ file_path: "/legacy.txt" }))).toContain("before");
     await tool("edit").execute({
       edits: [{ file_path: "/legacy.txt", old_string: "before", new_string: "after" }],
@@ -72,10 +72,11 @@ describe("artifact file tools", () => {
 
   it("uses the canonical path when a legacy alias is also present", async () => {
     const { files, source } = memorySource();
-    const create = artifactTools(source).find((tool) => tool.name === "artifacts_create")!;
-    await create.execute({ path: "/canonical.txt", file_path: "/legacy.txt", content: "correct target" });
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+    const entry = { file_path: "/legacy.txt", old_string: "" };
+    await edit.execute({ edits: [{ ...entry, path: "/canonical.txt", new_string: "correct target" }] });
     expect([...files.keys()]).toEqual(["/canonical.txt"]);
-    await create.execute({ path: 42, file_path: "/legacy.txt", content: "invalid target" });
+    await edit.execute({ edits: [{ ...entry, path: 42, new_string: "invalid target" }] });
     expect([...files.keys()]).toEqual(["/canonical.txt"]);
   });
 
@@ -122,20 +123,19 @@ describe("artifact file tools", () => {
   it("keeps schemas union-free and closed for provider portability", () => {
     const { source } = memorySource();
     const tools = artifactTools(source);
-    const create = tools.find((tool) => tool.name === "artifacts_create");
     const edit = tools.find((tool) => tool.name === "artifacts_edit");
     const grep = tools.find((tool) => tool.name === "artifacts_grep");
     const glob = tools.find((tool) => tool.name === "artifacts_glob");
     const requiredByTool: Record<string, string[]> = {
       artifacts_read: ["path"],
-      artifacts_create: ["path", "content"],
       artifacts_edit: ["edits"],
       artifacts_delete: ["path"],
-      artifacts_move: ["from", "to"],
       artifacts_grep: ["pattern"],
       artifacts_glob: ["pattern"],
     };
 
+    // One tool changes file content and place: no separate create or move.
+    expect(tools.map((tool) => tool.name)).toEqual(Object.keys(requiredByTool));
     for (const tool of tools) {
       expect(convertSchemaToJsonSchema(tool.inputSchema)!.additionalProperties, tool.name).toBe(false);
       expect(
@@ -146,7 +146,6 @@ describe("artifact file tools", () => {
       expect(convertSchemaToJsonSchema(tool.inputSchema)!.properties, tool.name).not.toHaveProperty("baseRevision");
     }
 
-    expect(create).toBeDefined();
     expect(edit).toBeDefined();
 
     const edits = (
@@ -160,6 +159,13 @@ describe("artifact file tools", () => {
     const item = edits?.items as Record<string, unknown>;
     expect(item.additionalProperties).toBe(false);
     expect(item.required).toEqual(["path", "old_string", "new_string"]);
+    expect(Object.keys(item.properties as Record<string, unknown>)).toEqual([
+      "path",
+      "old_string",
+      "new_string",
+      "replace_all",
+      "move_to",
+    ]);
     expect(Object.keys(convertSchemaToJsonSchema(grep?.inputSchema)!.properties as Record<string, unknown>)).toEqual([
       "pattern",
       "path",
@@ -181,31 +187,35 @@ describe("artifact file tools", () => {
     ]);
   });
 
-  it("writes normal string content unchanged", async () => {
+  it("writes a new file's content unchanged, with the line endings it arrived with", async () => {
     const { files, source } = memorySource();
-    const create = artifactTools(source).find((tool) => tool.name === "artifacts_create");
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
     const html = `<!doctype html><div class="card">Hello</div>`;
 
-    expect(create).toBeDefined();
-    await create?.execute({ path: "/index.html", content: html });
+    await edit.execute({
+      edits: [
+        { path: "/index.html", old_string: "", new_string: html },
+        { path: "/export.csv", old_string: "", new_string: "a,b\r\n1,2\r\n" },
+        { path: "/empty.txt", old_string: "", new_string: "" },
+      ],
+    });
 
     expect(files.get("/index.html")?.content).toBe(html);
+    expect(files.get("/export.csv")?.content).toBe("a,b\r\n1,2\r\n");
+    expect(files.get("/empty.txt")?.content).toBe("");
   });
 
-  it.each(["create", "edit"])(
-    "%s guidance permits known content without treating a save as verification",
-    (operation) => {
-      const { source } = memorySource();
-      const tool = artifactTools(source).find((tool) => tool.name === `artifacts_${operation}`)!;
+  it("permits known content without treating a save as verification", () => {
+    const { source } = memorySource();
+    const tool = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
 
-      expect(tool.description).toContain("earlier reads or successful writes");
-      expect(tool.description).toContain("a successful save can still need corrections");
-      expect(tool.description).not.toContain("The result is authoritative");
-    },
-  );
+    expect(tool.description).toContain("earlier reads or successful writes");
+    expect(tool.description).toContain("a successful save can still need corrections");
+    expect(tool.description).not.toContain("The result is authoritative");
+  });
 
-  it.each(["create", "edit"])(
-    "reports %s validation errors after saving and accepts a correction using known text",
+  it.each(["rewrite", "replacement"])(
+    "reports validation errors of a %s after saving and accepts a correction using known text",
     async (operation) => {
       const { files, source } = memorySource({ "/config.json": '{"days":30}' });
       const tools = artifactTools(source, {
@@ -220,13 +230,15 @@ describe("artifact file tools", () => {
           },
         ],
       });
-      const tool = tools.find((tool) => tool.name === `artifacts_${operation}`)!;
+      const tool = tools.find((tool) => tool.name === "artifacts_edit")!;
       const invalid = '{"days":}';
-      const result = await tool.execute(
-        operation === "create"
-          ? { path: "/config.json", content: invalid }
-          : { edits: [{ path: "/config.json", old_string: "30", new_string: "" }] },
-      );
+      const result = await tool.execute({
+        edits: [
+          operation === "rewrite"
+            ? { path: "/config.json", old_string: "", new_string: invalid, replace_all: true }
+            : { path: "/config.json", old_string: "30", new_string: "" },
+        ],
+      });
       const saved = result[0];
       if (saved.type !== "text") throw new Error("Expected a text result");
       const details = JSON.parse(saved.content);
@@ -237,11 +249,9 @@ describe("artifact file tools", () => {
 
       // The failed validation did not roll back the save. Correct the known text
       // without another model-facing read, as the prompts instruct.
-      const fixed = await tools
-        .find((tool) => tool.name === "artifacts_edit")!
-        .execute({
-          edits: [{ path: "/config.json", old_string: invalid, new_string: '{"days":45}' }],
-        });
+      const fixed = await tool.execute({
+        edits: [{ path: "/config.json", old_string: invalid, new_string: '{"days":45}' }],
+      });
       const corrected = fixed[0];
       if (corrected.type !== "text") throw new Error("Expected a text result");
       expect(JSON.parse(corrected.content)).toMatchObject({ success: true });
@@ -250,32 +260,26 @@ describe("artifact file tools", () => {
     },
   );
 
-  it("rejects malformed content instead of guessing provider-specific aliases", async () => {
+  it("rejects malformed entries instead of guessing provider-specific aliases", async () => {
     const { files, source } = memorySource();
-    const create = artifactTools(source).find((tool) => tool.name === "artifacts_create");
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+    const failure = async (entry: Record<string, unknown>) => {
+      const first = (await edit.execute({ edits: [entry] }))[0];
+      if (first.type !== "text") throw new Error("Expected a text result");
+      return (JSON.parse(first.content) as { error: string }).error;
+    };
 
-    expect(create).toBeDefined();
-    const result = await create?.execute({ path: "/bad.html", content: { unexpected: true } });
-
-    expect(files.has("/bad.html")).toBe(false);
-    const first = result?.[0];
-    if (!first || first.type !== "text") throw new Error("Expected a text result");
-    const parsed = JSON.parse(first.content) as { error: string };
-    expect(parsed.error).toContain("content is required and must be a string");
-  });
-
-  it("requires the one canonical path/content shape", async () => {
-    const { files, source } = memorySource();
-    const create = artifactTools(source).find((tool) => tool.name === "artifacts_create");
-
-    const badPath = await create?.execute({ filename: "/aliased.py", content: "print('hi')" });
-    const badContent = await create?.execute({ path: "/named.py", text: "print('ho')" });
-
-    expect(files.size).toBe(0);
-    expect(badPath?.[0]?.type === "text" && JSON.parse(badPath[0].content).error).toContain("path is required");
-    expect(badContent?.[0]?.type === "text" && JSON.parse(badContent[0].content).error).toContain(
-      "content is required",
+    expect(await failure({ path: "/bad.html", old_string: "", new_string: { unexpected: true } })).toContain(
+      "new_string is required and must be a string",
     );
+    expect(await failure({ filename: "/aliased.py", old_string: "", new_string: "print('hi')" })).toContain(
+      "path is required",
+    );
+    expect(await failure({ path: "/named.py", old_string: "", content: "print('ho')" })).toContain(
+      "new_string is required",
+    );
+    expect(await failure({ path: "/a.md", old_string: "", new_string: "", move_to: 7 })).toContain("move_to");
+    expect(files.size).toBe(0);
   });
 
   it("applies quote-heavy HTML edits", async () => {
@@ -453,20 +457,203 @@ describe("artifact file tools", () => {
     expect(files.get("/mixed.txt")?.content).toBe("\uFEFFnew\r\nlast\r\n");
   });
 
-  it("reports create and overwrite formats without implying preservation", async () => {
-    const { source } = memorySource();
-    const create = artifactTools(source).find((tool) => tool.name === "artifacts_create")!;
-    for (const [content, format] of [
-      ["\uFEFFfirst\r\n", { utf8_bom: true, line_endings: "CRLF" }],
-      ["replacement\n", { utf8_bom: false, line_endings: "LF" }],
-      ["", { utf8_bom: false, line_endings: "none" }],
-      ["data:image/png;base64,aGVsbG8=", undefined],
-    ] as const) {
-      const result = await create.execute({ path: "/file.txt", content });
-      const first = result[0];
+  it("replaces all content of a file only when replace_all says so, keeping its BOM and line endings", async () => {
+    const { files, source } = memorySource({ "/notes.txt": "\uFEFFfirst\r\nsecond\r\n", "/blank.txt": " \n" });
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+    const run = async (entry: Record<string, unknown>) => {
+      const first = (await edit.execute({ edits: [entry] }))[0];
       if (first.type !== "text") throw new Error("Expected a text result");
-      expect(JSON.parse(first.content).text_format).toEqual(format);
-    }
+      return JSON.parse(first.content);
+    };
+
+    const refused = await run({ path: "/notes.txt", old_string: "", new_string: "rewritten\n" });
+    expect(refused.error).toContain("already has content");
+    expect(refused.error).toContain("replace_all");
+    expect(files.get("/notes.txt")?.content).toBe("\uFEFFfirst\r\nsecond\r\n");
+
+    const replaced = await run({
+      path: "/notes.txt",
+      old_string: "",
+      new_string: "rewritten\nagain\n",
+      replace_all: true,
+    });
+    expect(replaced).toMatchObject({ success: true, path: "/notes.txt" });
+    expect(replaced).not.toHaveProperty("created");
+    expect(replaced.text_formats).toEqual({ "/notes.txt": { utf8_bom: true, line_endings: "CRLF" } });
+    expect(files.get("/notes.txt")?.content).toBe("\uFEFFrewritten\r\nagain\r\n");
+    // Content copied from a read that showed the BOM does not double it.
+    await run({ path: "/notes.txt", old_string: "", new_string: "\uFEFFthird\n", replace_all: true });
+    expect(files.get("/notes.txt")?.content).toBe("\uFEFFthird\r\n");
+
+    // A file holding only whitespace is as good as new.
+    expect(await run({ path: "/blank.txt", old_string: "", new_string: "filled\n" })).toMatchObject({ success: true });
+    expect(files.get("/blank.txt")?.content).toBe("filled\n");
+  });
+
+  it("moves and renames files, binary ones included, without touching their content", async () => {
+    const image = "data:image/png;base64,aGVsbG8=";
+    const { files, source } = memorySource({ "/draft.md": "# Draft\n", "/logo.png": image });
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+    let meta: Record<string, unknown> | undefined;
+
+    const result = await edit.execute(
+      {
+        edits: [
+          { path: "/draft.md", old_string: "", new_string: "", move_to: "/archive/draft.md" },
+          { path: "/logo.png", old_string: "", new_string: "", move_to: "/assets/logo.png" },
+        ],
+      },
+      { context: { setMeta: (value) => (meta = value) }, emitCustomEvent() {} },
+    );
+
+    expect(Object.fromEntries([...files].map(([path, file]) => [path, file.content]))).toEqual({
+      "/archive/draft.md": "# Draft\n",
+      "/assets/logo.png": image,
+    });
+    expect(meta).toMatchObject({
+      artifactDelta: {
+        mutations: [
+          { operation: "move", from: "/draft.md", path: "/archive/draft.md" },
+          { operation: "move", from: "/logo.png", path: "/assets/logo.png" },
+        ],
+      },
+    });
+    const first = result[0];
+    if (first.type !== "text") throw new Error("Expected a text result");
+    expect(JSON.parse(first.content)).toEqual({
+      success: true,
+      message: "Applied 2 edits across 2 files atomically; moved 2 files.",
+      paths: ["/archive/draft.md", "/assets/logo.png"],
+      moved: [
+        { from: "/draft.md", to: "/archive/draft.md" },
+        { from: "/logo.png", to: "/assets/logo.png" },
+      ],
+      text_formats: { "/archive/draft.md": { utf8_bom: false, line_endings: "LF" } },
+    });
+  });
+
+  it("edits and moves in one entry, and later entries follow the file to its new path", async () => {
+    const { files, source } = memorySource({ "/notes.txt": "alpha beta\n" });
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+    let meta: Record<string, unknown> | undefined;
+
+    await edit.execute(
+      {
+        edits: [
+          { path: "/notes.txt", old_string: "alpha", new_string: "ALPHA", move_to: "/README.md" },
+          { path: "/README.md", old_string: "beta", new_string: "BETA" },
+          // The path the file left is free for a new one.
+          { path: "/notes.txt", old_string: "", new_string: "fresh\n" },
+        ],
+      },
+      { context: { setMeta: (value) => (meta = value) }, emitCustomEvent() {} },
+    );
+
+    expect(files.get("/README.md")?.content).toBe("ALPHA BETA\n");
+    expect(files.get("/notes.txt")?.content).toBe("fresh\n");
+    expect(meta).toMatchObject({
+      artifactDelta: {
+        mutations: [
+          { operation: "move", from: "/notes.txt", path: "/README.md" },
+          { operation: "create", path: "/notes.txt" },
+          { operation: "update", path: "/README.md" },
+        ],
+      },
+    });
+  });
+
+  it("moves a folder as the files below it", async () => {
+    const { files, source } = memorySource({ "/drafts/a.md": "A", "/drafts/deep/b.md": "B", "/drafts.md": "keep" });
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+
+    const result = await edit.execute({
+      edits: [{ path: "/drafts", old_string: "", new_string: "", move_to: "/archive/2026" }],
+    });
+
+    expect([...files.keys()].sort()).toEqual(["/archive/2026/a.md", "/archive/2026/deep/b.md", "/drafts.md"]);
+    expect(JSON.stringify(result)).toContain("moved 2 files");
+  });
+
+  it.each([
+    [
+      "an occupied destination",
+      { path: "/a.md", old_string: "", new_string: "", move_to: "/b.md" },
+      "/b.md already exists",
+    ],
+    [
+      "a folder as destination",
+      { path: "/a.md", old_string: "", new_string: "", move_to: "/docs" },
+      "/docs is a folder. Give the complete new path, such as /docs/a.md",
+    ],
+    ["a missing source", { path: "/missing.md", old_string: "", new_string: "", move_to: "/c.md" }, "not found"],
+    ["its own path", { path: "/a.md", old_string: "", new_string: "", move_to: "/a.md" }, "already has"],
+    ["edited binary content", { path: "/logo.png", old_string: "a", new_string: "b" }, "binary file"],
+  ])("refuses %s and changes nothing", async (_case, entry, message) => {
+    const initial = { "/a.md": "A", "/b.md": "B", "/docs/c.md": "C", "/logo.png": "data:image/png;base64,aGVsbG8=" };
+    const { files, source } = memorySource(initial);
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+
+    const result = await edit.execute({ edits: [{ path: "/a.md", old_string: "A", new_string: "changed" }, entry] });
+
+    const first = result[0];
+    if (first.type !== "text") throw new Error("Expected a text result");
+    expect(JSON.parse(first.content).error).toContain(message);
+    expect(Object.fromEntries([...files].map(([path, file]) => [path, file.content]))).toEqual(initial);
+  });
+
+  it("asks for a second call when a move needs a path another move frees", async () => {
+    const { files, source } = memorySource({ "/a.md": "A", "/b.md": "B" });
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+
+    const result = await edit.execute({
+      edits: [
+        { path: "/a.md", old_string: "", new_string: "", move_to: "/tmp.md" },
+        { path: "/b.md", old_string: "", new_string: "", move_to: "/a.md" },
+      ],
+    });
+
+    expect(JSON.stringify(result)).toContain("edits[1].move_to: /a.md held a file when this call began");
+    expect([...files.keys()]).toEqual(["/a.md", "/b.md"]);
+  });
+
+  it("puts moved files back when the writes of the batch fail", async () => {
+    const { files, source } = memorySource({ "/a.md": "A", "/b.md": "B" });
+    source.writeBatch = async () => {
+      throw new Error("/b.md changed since you last read or wrote it.");
+    };
+    const edit = artifactTools(source).find((tool) => tool.name === "artifacts_edit")!;
+    let meta: Record<string, unknown> | undefined;
+
+    const result = await edit.execute(
+      {
+        edits: [
+          { path: "/a.md", old_string: "", new_string: "", move_to: "/archive/a.md" },
+          { path: "/b.md", old_string: "B", new_string: "changed" },
+        ],
+      },
+      { context: { setMeta: (value) => (meta = value) }, emitCustomEvent() {} },
+    );
+
+    const first = result[0];
+    if (first.type !== "text") throw new Error("Expected a text result");
+    expect(JSON.parse(first.content).error).toBe(
+      "Artifact batch commit failed: /b.md changed since you last read or wrote it.",
+    );
+    expect(Object.fromEntries([...files].map(([path, file]) => [path, file.content]))).toEqual({
+      "/a.md": "A",
+      "/b.md": "B",
+    });
+    expect(meta).toBeUndefined();
+  });
+
+  it("moves a text file over the edit limit but does not edit it", async () => {
+    const { files, source } = memorySource({ "/large.txt": "too large" });
+    const edit = artifactTools(source, { maxEditBytes: 4 }).find((tool) => tool.name === "artifacts_edit")!;
+
+    await edit.execute({ edits: [{ path: "/large.txt", old_string: "", new_string: "", move_to: "/data/large.txt" }] });
+
+    expect(files.get("/data/large.txt")?.content).toBe("too large");
+    expect(files.has("/large.txt")).toBe(false);
   });
 
   it.each([

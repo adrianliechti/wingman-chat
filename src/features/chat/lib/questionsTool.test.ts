@@ -228,7 +228,7 @@ it("shows answer labels in collapsed previews and a readable escaped summary", (
       content: JSON.stringify({ answered: true, answers: { format: "report", publish: false, count: 0 } }),
     },
   ];
-  expect(resolveToolInput(ASK_QUESTIONS_TOOL, args)).toEqual([]);
+  expect(resolveToolInput(ASK_QUESTIONS_TOOL, ASK_QUESTIONS_TOOL.name, args)).toEqual([]);
   expect(resolveToolHeader(ASK_QUESTIONS_TOOL, "ask_questions", args, { result })).toMatchObject({
     label: "Answers received",
     preview: "3 answers: Full report, No",

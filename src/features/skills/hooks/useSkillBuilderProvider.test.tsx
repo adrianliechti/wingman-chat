@@ -83,7 +83,7 @@ describe("personal skill reads for editing", () => {
       expect(header.label).not.toContain("scripts/run.py");
     }
     const write = value.tools.find((tool) => tool.name === "write_skill_resource")!;
-    expect(resolveToolInput(write, '{"path":"scripts/run.py","content":"print(1)"}')).toEqual([
+    expect(resolveToolInput(write, write.name, '{"path":"scripts/run.py","content":"print(1)"}')).toEqual([
       { code: "print(1)", language: "py" },
     ]);
   });

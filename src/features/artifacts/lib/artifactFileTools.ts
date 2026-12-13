@@ -184,7 +184,9 @@ export class ArtifactReadWriteManager {
         ).mutations,
       remove: async (path) =>
         (await getAccess().applyOverlayDelta({ upserts: {}, deletes: [path] }, options)).mutations,
-      move: (from, to) => getAccess().renameFileWithDelta(from, to, options),
+      // An edit that moves a file is still a rename in the revision log.
+      move: (from, to) =>
+        getAccess().renameFileWithDelta(from, to, origin && { origin: { ...origin, reason: "rename" } }),
     };
   }
 }
@@ -192,9 +194,7 @@ export class ArtifactReadWriteManager {
 /** Revision-log reason for a namespaced file tool such as `artifacts_edit`. */
 function mutationReason(toolName: string): RevisionOrigin["reason"] {
   const operation = toolName.slice(toolName.lastIndexOf("_") + 1);
-  if (operation === "create") return "create";
   if (operation === "edit") return "edit";
-  if (operation === "move") return "rename";
   if (operation === "delete") return "delete";
   return undefined;
 }

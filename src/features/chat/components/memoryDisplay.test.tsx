@@ -73,6 +73,18 @@ describe("memory operations in chat", () => {
     expect(html).toContain("lucide-brain-circuit");
   });
 
+  it("reads an edit that only writes or only moves notes as remembering or organizing", () => {
+    const header = (edits: Record<string, unknown>[], state = {}) =>
+      resolveToolHeader(undefined, "artifacts_edit", JSON.stringify({ edits }), state);
+    const written = { path: "/.memory/preferences/writing.md", old_string: "", new_string: "Short paragraphs." };
+    expect(header([written], { running: true }).label).toBe("Remembering…");
+    expect(header([written])).toMatchObject({ label: "Remembered", preview: "preferences/writing" });
+    expect(header([{ ...written, old_string: "Long", new_string: "Short" }]).label).toBe("Updated memory");
+    expect(
+      header([{ path: "/.memory/old.md", old_string: "", new_string: "", move_to: "/.memory/topics/new.md" }]),
+    ).toMatchObject({ label: "Organized memory", preview: "old → topics/new" });
+  });
+
   it("shows running and failure states and leaves ordinary files alone", () => {
     const raw = JSON.stringify({ file_path: "/.memory/note.md" });
     expect(resolveToolHeader(undefined, "artifacts_create", raw, { running: true }).label).toBe("Remembering…");
