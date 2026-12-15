@@ -1,3 +1,4 @@
+import { withAbort } from "@/shared/lib/abortSignals";
 import { waitForActivation } from "@/shared/lib/serviceWorker";
 
 const STORAGE_KEY = "app_notifications";
@@ -33,10 +34,18 @@ function shouldNotify() {
   );
 }
 
-export async function notifyLongReply(chatId: string, elapsedMs: number) {
+export async function notifyLongReply(
+  chatId: string,
+  elapsedMs: number,
+  summarize: (signal: AbortSignal) => Promise<string | null>,
+) {
   if (elapsedMs < LONG_REPLY_SECONDS * 1000 || !shouldNotify()) return;
+  // Only spend a model call for a deliverable alert. The user may return while it runs.
+  const signal = AbortSignal.timeout(6_000);
+  const summary = await withAbort(signal, () => summarize(signal)).catch(() => null);
+  if (!shouldNotify()) return;
   const title = "Wingman";
-  const options = { body: "Your reply is ready.", icon: "/icon.png", tag: `wingman-reply-${chatId}` };
+  const options = { body: summary || "Your reply is ready.", icon: "/icon.png", tag: `wingman-reply-${chatId}` };
   try {
     const alert = new Notification(title, options);
     const dismiss = () => alert.close();

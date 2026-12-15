@@ -56,7 +56,7 @@ export function NotificationSettings() {
       </button>
       <p id="long-reply-description" className="text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
         Notify me when a reply takes at least {LONG_REPLY_SECONDS} seconds and finishes while I’m in another tab or app.
-        Keep Wingman open in the background. Alerts only say “Your reply is ready.”
+        Keep Wingman open in the background. Alerts include an AI summary that may appear on your lock screen.
       </p>
       {unavailable && (
         <p role="status" className="text-sm text-amber-700 dark:text-amber-400">

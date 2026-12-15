@@ -1,8 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { finished, response, textItem } from "../../src/shared/lib/test-support/ai";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/config.json", (route) =>
-    route.fulfill({ json: { models: [], navigation: true, artifacts: {} } }),
+    route.fulfill({
+      json: { models: [], navigation: true, artifacts: {}, chat: { summarizer: "fixture-summarizer" } },
+    }),
   );
 });
 
@@ -16,6 +19,15 @@ async function openSettings(page: Page) {
 for (const useWorker of [false, true]) {
   test(`long replies use the ${useWorker ? "service worker" : "browser"} notification when away`, async ({ page }) => {
     const alerts: { title: string; body: string }[] = [];
+    const summaries: string[] = [];
+    const summary = "Prepared a quarterly report.";
+    await page.route("**/api/v1/responses", async (route) => {
+      const request = route.request().postDataJSON();
+      expect(request).toMatchObject({ model: "fixture-summarizer", max_output_tokens: 256 });
+      summaries.push(JSON.stringify(request.input));
+      const stream = finished(response([textItem(JSON.stringify({ summary }))], { model: request.model }));
+      await route.fulfill({ contentType: "text/event-stream", body: await stream.text() });
+    });
     await page.exposeFunction("recordAlert", (title: string, body: string) => alerts.push({ title, body }));
     await page.addInitScript((useWorker) => {
       const record = (window as typeof window & { recordAlert: (title: string, body?: string) => Promise<void> })
@@ -54,7 +66,10 @@ for (const useWorker of [false, true]) {
       Object.defineProperty(document, "hidden", { value: true, configurable: true });
       window.reactUiE2E.finish("Private answer");
     });
-    await expect.poll(() => alerts).toEqual([{ title: "Wingman", body: "Your reply is ready." }]);
+    await expect.poll(() => alerts).toEqual([{ title: "Wingman", body: summary }]);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toContain("Private answer");
+    expect(summaries[0]).not.toContain("Private prompt");
     await page.evaluate(() => Reflect.deleteProperty(document, "hidden"));
     await expect(page.getByText("Private answer", { exact: true })).toBeVisible();
     await openSettings(page);

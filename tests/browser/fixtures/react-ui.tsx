@@ -316,7 +316,10 @@ if (parameters.has("panels")) {
           );
       }),
   );
-  config.client.textAdapter = (model, signal) => provider.textAdapter(model, signal);
+  // Let the notification tests exercise structured output against their mocked gateway.
+  const gateway = config.client.textAdapter.bind(config.client);
+  config.client.textAdapter = (model, signal, context) =>
+    model === "fixture-summarizer" ? gateway(model, signal, context) : provider.textAdapter(model, signal);
   if (parameters.has("seed")) {
     for (let index = 0; index < 120; index++) {
       const id = `history-${index}`;
