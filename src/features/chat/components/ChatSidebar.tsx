@@ -329,7 +329,7 @@ export function ChatSidebar() {
 
     return (
       <div
-        className={`flex items-center cursor-pointer relative shrink-0 group rounded-lg transition-colors duration-200 py-2 md:py-1.5 pl-3 pr-1 md:pr-0.5 max-md:min-h-12 max-md:rounded-xl max-md:pl-4 max-md:active:bg-neutral-200/60 max-md:dark:active:bg-white/10 ${dragBorder} ${
+        className={`flex cursor-pointer relative shrink-0 group rounded-lg transition-colors duration-200 max-md:min-h-12 max-md:rounded-xl max-md:active:bg-neutral-200/60 max-md:dark:active:bg-white/10 ${
           isActive
             ? "bg-neutral-200/70 text-neutral-900 dark:bg-white/10 dark:text-neutral-100"
             : "hover:bg-neutral-200/40 dark:hover:bg-white/5"
@@ -347,7 +347,7 @@ export function ChatSidebar() {
             }}
             onBlur={confirmRename}
             onClick={(e) => e.stopPropagation()}
-            className="flex-1 min-w-0 px-1 py-0 text-base md:text-sm bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-600 rounded outline-none focus:border-neutral-500 dark:focus:border-neutral-400"
+            className="flex-1 min-w-0 self-center my-2 ml-3 mr-1 md:my-1.5 md:mr-0.5 max-md:ml-4 px-1 py-0 text-base md:text-sm bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-600 rounded outline-none focus:border-neutral-500 dark:focus:border-neutral-400"
           />
         ) : (
           <button
@@ -363,7 +363,7 @@ export function ChatSidebar() {
                 setShowSidebar(false);
               }
             }}
-            className={`flex-1 min-w-0 pr-8 text-left text-base md:text-sm ${isActive ? "font-medium" : "text-neutral-700 dark:text-neutral-300"}`}
+            className={`flex flex-1 min-w-0 flex-col justify-center rounded-[inherit] py-2 md:py-1.5 pl-3 pr-1 md:pr-0.5 max-md:pl-4 text-left text-base md:text-sm ${dragBorder} ${isActive ? "font-medium" : "text-neutral-700 dark:text-neutral-300"}`}
             title={displayTitle}
             aria-label={displayTitle}
             aria-describedby={
@@ -372,7 +372,7 @@ export function ChatSidebar() {
                 .join(" ") || undefined
             }
           >
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 pr-12 md:pr-0 md:group-hover:pr-8 md:group-focus-within:pr-8">
               {project && (
                 <span title={`Project: ${project.name}`} className="shrink-0 text-neutral-500 dark:text-neutral-400">
                   <Folder size={14} aria-hidden="true" />
@@ -381,14 +381,16 @@ export function ChatSidebar() {
                   </span>
                 </span>
               )}
-              <span className="truncate">
-                <SearchHighlight text={displayTitle} query={query} />
+              <span className="chat-title-viewport min-w-0 flex-1">
+                <span className="chat-title-scroll block truncate">
+                  <SearchHighlight text={displayTitle} query={query} />
+                </span>
               </span>
             </span>
             {showExcerpt && (
               <span
                 id={`search-excerpt-${chatItem.id}`}
-                className="mt-1 line-clamp-3 whitespace-normal break-words text-xs font-normal text-neutral-500 dark:text-neutral-400"
+                className="mt-1 mr-12 md:mr-8 line-clamp-3 whitespace-normal break-words text-xs font-normal text-neutral-500 dark:text-neutral-400"
               >
                 <SearchHighlight text={match.excerpt} query={query} />
               </span>

@@ -1246,6 +1246,8 @@ for (const { label, title, hash, repeatedHeading, absolute } of [
   });
 }
 
+const planningChatTitle = "Planning notes for the upcoming release and delivery milestones";
+
 test("search opens the matching passage, highlights it and allows returning to latest", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -1254,7 +1256,7 @@ test("search opens the matching passage, highlights it and allows returning to l
   await page.getByRole("button", { name: "Search chats", exact: true }).click();
   const search = page.getByRole("textbox", { name: "Search chats", exact: true });
   await search.fill("violet");
-  const result = page.getByRole("button", { name: "Planning notes", exact: true });
+  const result = page.getByRole("button", { name: planningChatTitle, exact: true });
   await expect(result.locator("mark")).toHaveText("violet");
   await expect(result).toContainText("delivery marker");
   expect(
@@ -1262,21 +1264,42 @@ test("search opens the matching passage, highlights it and allows returning to l
       .locator('[id^="search-excerpt-"]')
       .evaluate((element) => element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)),
   ).toBeLessThanOrEqual(3);
-  const titleWidth = await result
-    .locator("span")
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().width);
+  const titleViewport = result.locator(".chat-title-viewport");
+  const options = page.getByRole("button", { name: `Chat options for ${planningChatTitle}`, exact: true });
+  const rightEdge = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().right);
+  expect(Math.abs((await rightEdge(titleViewport)) - (await rightEdge(result)))).toBeLessThan(3);
   await result.hover();
-  expect(
-    await result
-      .locator("span")
-      .first()
-      .evaluate((element) => element.getBoundingClientRect().width),
-  ).toBe(titleWidth);
-  const menu = await page.getByRole("button", { name: "Chat options for Planning notes" }).boundingBox();
-  const title = await result.locator("span").first().boundingBox();
-  expect(Math.abs(menu!.y + menu!.height / 2 - title!.y - title!.height / 2)).toBeLessThan(3);
-  await result.click();
+  const menu = (await options.boundingBox())!;
+  const title = (await titleViewport.boundingBox())!;
+  expect(title.x + title.width).toBeLessThanOrEqual(menu.x);
+  expect(Math.abs(menu.y + menu.height / 2 - title.y - title.height / 2)).toBeLessThan(3);
+
+  const titleScroll = result.locator(".chat-title-scroll");
+  await expect(titleScroll).toHaveCSS("animation-delay", "0.7s");
+  await titleScroll.evaluate((element) => element.getAnimations()[0].finish());
+  const titleEnd = () => expect.poll(() => rightEdge(titleScroll)).toBeCloseTo(title.x + title.width, 0);
+  await titleEnd();
+
+  await search.hover();
+  await expect(titleScroll).toHaveCSS("transform", "none");
+  await result.hover();
+  expect(await rightEdge(titleScroll)).toBeGreaterThan(title.x + title.width);
+  await titleEnd();
+
+  await search.hover();
+  await result.focus();
+  await expect(options).toHaveCSS("opacity", "1");
+  expect(await rightEdge(titleViewport)).toBeLessThanOrEqual(menu.x);
+
+  const beforeRename = page.url();
+  await options.click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const rename = page.locator("aside").getByRole("textbox", { name: "", exact: true });
+  await expect(rename).toHaveValue(planningChatTitle);
+  await rename.press("Escape");
+  await expect(page).toHaveURL(beforeRename);
+
+  await result.locator("..").click({ position: { x: 3, y: 12 } });
   await expect(page).toHaveURL(/\/chat\/search-history\/search-answer$/);
   const passage = page.locator('[data-message-id="search-answer"]').getByText("violet beacon", { exact: true });
   await expect(passage).toBeInViewport();
@@ -1350,7 +1373,11 @@ test("search targets stay below a resized top bar on mobile", async ({ page }) =
   await page.mouse.wheel(0, -300);
   await expect(search).toBeInViewport();
   await search.fill("copper compass");
-  await page.getByRole("button", { name: "Planning notes", exact: true }).click();
+  const result = page.getByRole("button", { name: planningChatTitle, exact: true });
+  const options = page.getByRole("button", { name: `Chat options for ${planningChatTitle}`, exact: true });
+  const title = (await result.locator(".chat-title-viewport").boundingBox())!;
+  expect(title.x + title.width).toBeLessThanOrEqual((await options.boundingBox())!.x);
+  await result.locator("..").click({ position: { x: 4, y: 16 } });
   const message = page.locator('[data-message-id="search-followup"]');
   await expect(message).toBeInViewport();
   const gap = () =>

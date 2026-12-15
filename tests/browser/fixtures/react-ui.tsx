@@ -337,7 +337,7 @@ if (parameters.has("panels")) {
   if (parameters.has("search")) {
     await storeChat({
       id: "search-history",
-      title: "Planning notes",
+      title: "Planning notes for the upcoming release and delivery milestones",
       created: new Date(),
       updated: new Date(),
       model,
