@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { ChangeEvent, FormEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgents } from "@/features/agent/hooks/useAgents";
 import { useArtifacts } from "@/features/artifacts/hooks/useArtifacts";
 import { processUploadedFile } from "@/features/artifacts/lib/artifacts";
@@ -82,14 +82,20 @@ async function captureScreenAttachment(
   }
 }
 
-export function ChatInput() {
+type ChatInputProps = { takeFocusRequest?: () => boolean };
+
+export function ChatInput(props: ChatInputProps) {
   const { chatId } = useChatList();
   const { selectedProjectId, isLoaded } = useProjects();
   const draftKey = composerDraftKey(chatId, selectedProjectId);
-  return <ChatInputBody key={draftKey} draftKey={draftKey} projectsLoaded={isLoaded} />;
+  return <ChatInputBody key={draftKey} draftKey={draftKey} projectsLoaded={isLoaded} {...props} />;
 }
 
-function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; projectsLoaded: boolean }) {
+function ChatInputBody({
+  draftKey,
+  projectsLoaded,
+  takeFocusRequest,
+}: ChatInputProps & { draftKey: string; projectsLoaded: boolean }) {
   const config = getConfig();
 
   const { sendMessage, stopStreaming, removeQueuedMessage } = useChatActions();
@@ -317,15 +323,12 @@ function ChatInputBody({ draftKey, projectsLoaded }: { draftKey: string; project
     }
   }, []);
 
-  // Focus the composer when the active chat changes — starting a new chat or opening an
-  // existing one — so you can type right away. Skipped on touch devices to avoid popping
-  // the on-screen keyboard. Wait for hydration and drafts to enable the input,
-  // then defer focus until the newly selected chat has rendered.
-  useEffect(() => {
-    if (!draftLoaded || chatLoading || isRealtimeSelected || window.matchMedia("(pointer: coarse)").matches) return;
-    const raf = requestAnimationFrame(() => contentInputRef.current?.focus());
-    return () => cancelAnimationFrame(raf);
-  }, [chatId, draftLoaded, chatLoading, isRealtimeSelected]);
+  // On touchscreens, only an explicit New chat action should open the keyboard.
+  useLayoutEffect(() => {
+    if (!draftLoaded || chatLoading || isRealtimeSelected) return;
+    if (!takeFocusRequest?.() && window.matchMedia("(pointer: coarse)").matches) return;
+    contentInputRef.current?.focus();
+  }, [draftLoaded, chatLoading, isRealtimeSelected, takeFocusRequest]);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {

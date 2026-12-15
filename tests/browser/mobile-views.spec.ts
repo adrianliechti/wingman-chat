@@ -350,6 +350,26 @@ test("pinch zoom does not shrink the layout or masquerade as a keyboard", async 
   await expect(page.locator("footer")).toHaveCSS("bottom", "0px");
 });
 
+test("tapping New chat focuses the message input on touchscreens", async ({ page }) => {
+  await open(page, "?seed");
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  await expect(input).toBeEnabled();
+  await expect(input).not.toBeFocused();
+  await page.getByRole("button", { name: "New chat", exact: true }).tap();
+  await expect(page.locator('[data-role="user"]')).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await page.keyboard.type("Hello");
+  await expect(input).toHaveValue("Hello");
+
+  // Remounting the composer after visiting project settings must not replay the tap.
+  await page.getByRole("button", { name: "Open sidebar", exact: true }).filter({ visible: true }).tap();
+  await page.getByRole("button", { name: "Choose project" }).tap();
+  await page.getByRole("menuitem", { name: "New project", exact: true }).tap();
+  await page.getByRole("button", { name: "Close project", exact: true }).tap();
+  await expect(input).toBeEnabled();
+  await expect(input).not.toBeFocused();
+});
+
 test("Android layout resizing does not subtract the keyboard twice and restores while still focused", async ({
   page,
 }) => {

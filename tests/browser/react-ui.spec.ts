@@ -190,6 +190,20 @@ test("chat input receives focus after initial loading and page refresh", async (
   await expect(input).toBeFocused();
 });
 
+test("New chat focuses the message input even when already on a new chat", async ({ page }) => {
+  await open(page, "?seed");
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  const newChat = page.getByRole("button", { name: "New chat", exact: true });
+  await expect(page.locator('[data-role="user"]').getByText("Question 119")).toBeVisible();
+  await newChat.click();
+  await expect(page.locator('[data-role="user"]')).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await newChat.click();
+  await expect(input).toBeFocused();
+  await page.keyboard.type("Hello");
+  await expect(input).toHaveValue("Hello");
+});
+
 test("invalid inline UI repairs automatically and stays repaired after reload", async ({ page }) => {
   await open(page);
   const input = page.getByRole("textbox", { name: "Chat message input" });

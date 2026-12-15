@@ -99,6 +99,14 @@ export function ChatPage() {
   const navigate = useNavigate();
   const { newChat } = useChatNavigate();
   const { editingProjectId } = useProjects();
+  // Each click applies once, even if the draft is already open or later remounts.
+  const [focusRequest, setFocusRequest] = useState(0);
+  const handledFocusRequest = useRef(0);
+  const takeFocusRequest = useCallback(() => {
+    if (handledFocusRequest.current === focusRequest) return false;
+    handledFocusRequest.current = focusRequest;
+    return true;
+  }, [focusRequest]);
 
   // selectChat(null) already leaves realtime for a new chat without touching
   // the model stored on the chat being left.
@@ -106,8 +114,10 @@ export function ChatPage() {
     if (isListening) {
       void stopVoice();
     }
+    setFocusRequest((request) => request + 1);
     newChat();
   }, [isListening, stopVoice, newChat]);
+
   const chatIdMatch = useMatch({ from: "/app/chat/$chatId", shouldThrow: false });
   const messageMatch = useMatch({ from: "/app/chat/$chatId/$messageId", shouldThrow: false });
   const routeChatId = messageMatch?.params.chatId ?? chatIdMatch?.params.chatId;
@@ -601,7 +611,7 @@ export function ChatPage() {
           )}
         >
           <div className="pointer-events-auto">
-            <ChatInput />
+            <ChatInput takeFocusRequest={selectedChatId ? undefined : takeFocusRequest} />
           </div>
         </div>
       </footer>
