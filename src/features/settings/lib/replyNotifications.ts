@@ -1,0 +1,58 @@
+import { waitForActivation } from "@/shared/lib/serviceWorker";
+
+const STORAGE_KEY = "app_notifications";
+export const LONG_REPLY_SECONDS = 30;
+
+export function notificationPermission() {
+  if (typeof Notification === "undefined" || typeof Notification.requestPermission !== "function") return "unsupported";
+  return Notification.permission;
+}
+
+export function replyNotificationsEnabled() {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Only call from a user gesture in Settings. Permission belongs to this browser. */
+export async function setReplyNotifications(enabled: boolean) {
+  if (!enabled) {
+    localStorage.removeItem(STORAGE_KEY);
+    return;
+  }
+  const permission = notificationPermission();
+  const result = permission === "default" ? await Notification.requestPermission() : permission;
+  if (result === "granted") localStorage.setItem(STORAGE_KEY, "true");
+}
+
+function shouldNotify() {
+  return (
+    (document.hidden || !document.hasFocus()) && replyNotificationsEnabled() && notificationPermission() === "granted"
+  );
+}
+
+export async function notifyLongReply(chatId: string, elapsedMs: number) {
+  if (elapsedMs < LONG_REPLY_SECONDS * 1000 || !shouldNotify()) return;
+  const title = "Wingman";
+  const options = { body: "Your reply is ready.", icon: "/icon.png", tag: `wingman-reply-${chatId}` };
+  try {
+    const alert = new Notification(title, options);
+    const dismiss = () => alert.close();
+    alert.onclick = () => {
+      window.focus();
+      dismiss();
+    };
+    window.addEventListener("focus", dismiss, { once: true });
+    alert.onclose = () => window.removeEventListener("focus", dismiss);
+  } catch (error) {
+    // Some mobile browsers allow notifications only through a service worker.
+    if (!(error instanceof TypeError) || !("serviceWorker" in navigator)) throw error;
+    const registration = await navigator.serviceWorker.register("/reply-notifications-sw.js", {
+      scope: "/__notifications__/",
+    });
+    await waitForActivation(registration, AbortSignal.timeout(10_000));
+    if (shouldNotify()) await registration.showNotification(title, { ...options, data: { chatId } });
+  }
+}

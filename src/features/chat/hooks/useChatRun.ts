@@ -32,6 +32,7 @@ import { useAgents } from "@/features/agent/hooks/useAgents";
 import { beginMemoryRun, enqueueMemoryLearning } from "@/features/agent/lib/memoryLearning";
 import { recallMemory } from "@/features/agent/lib/memoryRecall";
 import { reconcileMemorySources } from "@/features/agent/lib/memorySources";
+import { notifyLongReply } from "@/features/settings/lib/replyNotifications";
 
 /** One native runtime per thread. The live transcript and its hydration source stay with it. */
 interface Session {
@@ -130,6 +131,7 @@ export function useChatRun({
       runContext: RunAgentInputContext,
     ): AsyncGenerator<AGUIEvent> {
       if (!model) throw new Error("No model selected");
+      const startedAt = performance.now();
       const { id, sidecar } = session;
       const agentId = getChat(id)?.agentId;
       const agent = agentId ? getAgent(agentId) : undefined;
@@ -256,7 +258,11 @@ export function useChatRun({
             updateChat(id, (prev) => ({ messages: updateToolResultMeta(prev.messages, callId, meta) }));
           },
           onComplete: async (result) => {
-            if (!memory || result.status !== "completed" || !active()) return;
+            if (result.status !== "completed" || !active()) return;
+            void notifyLongReply(id, performance.now() - startedAt).catch((error) =>
+              console.warn("Could not show reply notification:", error),
+            );
+            if (!memory) return;
             const delta = result.messages.slice(startLength);
             if (outgoing) delta.unshift(outgoing);
             await enqueueMemoryLearning(memory, id, config.chat?.summarizer || model.id, delta).catch((error) =>
