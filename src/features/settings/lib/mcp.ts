@@ -28,7 +28,7 @@ import { trace } from "@opentelemetry/api";
 import { withAbort, followAbortSignal } from "@/shared/lib/abortSignals";
 import { getToolDisplayName } from "@/shared/lib/utils";
 import { textToDataUrl } from "@/shared/lib/fileContent";
-import type { ContentPart, ToolResultPart, UIResourcePart } from "@tanstack/ai";
+import { parseWithStandardSchema, type ContentPart, type ToolResultPart, type UIResourcePart } from "@tanstack/ai";
 import { mediaDataUrl, mediaFromDataUrl, toolResultContent } from "@/shared/lib/messages";
 import { type Tool, type ToolContext, type ToolIcon, type ToolProvider } from "@/shared/types/chat";
 import type { ElicitationSchema } from "@/shared/types/elicitation";
@@ -49,6 +49,9 @@ import {
 
 const MCP_UI_EXTENSION = "io.modelcontextprotocol/ui";
 const TOOL_TIMEOUT_MS = 15 * 60_000;
+
+const SESSION_EXPIRED = new DOMException("MCP session expired", "AbortError");
+const INTERNET_READS = new Set(["web_search", "web_fetch", "web_research"]);
 
 function findUiResource(uri: string, contents: MCPResourceContents[]): MCPResourceContents | undefined {
   return contents.find(
@@ -80,7 +83,10 @@ export class MCPClient implements ToolProvider {
   private connectionVersion = 0;
   private connectionAbort?: AbortController;
   private connecting?: Promise<void>;
-  private readonly rejectedToolPosts = new WeakMap<Error, Promise<NativeMCPClient | undefined>>();
+  // A chat or script keeps its tool functions across automatic session replacements.
+  private toolLifetime = new AbortController();
+  private recovery?: { promise: Promise<void>; rejectedPosts: Set<Error> };
+  private readonly executableTools = new Map<string, { definition: MCPTool; inputSchema: Tool["inputSchema"] }>();
   private readonly authProvider: BrowserOAuthClientProvider;
   private readonly activeToolCalls = new Set<ActiveToolCall>();
   private readonly elicitations = new Map<string, ActiveToolCall>();
@@ -121,7 +127,7 @@ export class MCPClient implements ToolProvider {
   }
 
   connect(): Promise<void> {
-    return this.startConnection();
+    return this.recovery?.promise ?? this.startConnection();
   }
 
   private startConnection(notifyOnFailure = false): Promise<void> {
@@ -131,7 +137,7 @@ export class MCPClient implements ToolProvider {
     const promise = this.connectInternal(version)
       .catch(async (error: unknown) => {
         if (this.connectionVersion === version) {
-          const closing = this.client ? this.disconnect() : undefined;
+          const closing = this.client || notifyOnFailure ? this.endConnection(error) : undefined;
           if (notifyOnFailure) this.onDisconnected?.();
           await closing;
         }
@@ -166,8 +172,6 @@ export class MCPClient implements ToolProvider {
       requestInit: this.headers ? { headers: this.headers } : undefined,
     });
     this.pendingTransport = transport;
-    const definitions = new Map<string, MCPTool>();
-    let recovery: Promise<NativeMCPClient | undefined> | undefined;
     let client: NativeMCPClient;
     try {
       client = await createBrowserMcpClient({
@@ -186,7 +190,7 @@ export class MCPClient implements ToolProvider {
           notification: (method, params) => {
             if (this.connectionVersion !== version) return;
             if (method === "notifications/tools/list_changed") {
-              void this.loadTools(client, definitions)
+              void this.loadTools(client)
                 .then(() => this.notifyApps("tools"))
                 .catch(console.error);
             } else if (method === "notifications/resources/list_changed") this.notifyApps("resources");
@@ -206,11 +210,15 @@ export class MCPClient implements ToolProvider {
           sessionLost: (error, method) => {
             const activeClient = this.client;
             if (this.connectionVersion !== version || !activeClient || this.connecting) return;
-            recovery ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() =>
-              this.recoverSession(activeClient),
-            );
-            void recovery.catch(() => {});
-            if (method === "tools/call") this.rejectedToolPosts.set(error, recovery);
+            if (!this.recovery) {
+              const promise = this.recoverSession(activeClient).finally(() => {
+                if (this.recovery?.promise === promise) this.recovery = undefined;
+              });
+              this.recovery = { promise, rejectedPosts: new Set() };
+              // Writes and discovery failures recover in the background.
+              void promise.catch(() => {});
+            }
+            if (method === "tools/call") this.recovery.rejectedPosts.add(error);
           },
         }),
         clientOptions: {
@@ -248,7 +256,7 @@ export class MCPClient implements ToolProvider {
     }
     this.client = client;
     this.pendingTransport = undefined;
-    await this.loadTools(client, definitions);
+    await this.loadTools(client);
     assertCurrent();
   }
 
@@ -311,9 +319,20 @@ export class MCPClient implements ToolProvider {
     return withAbort(signal, () => answer);
   }
 
-  async disconnect(): Promise<void> {
+  disconnect(): Promise<void> {
+    return this.endConnection(new Error("MCP connection changed; reload tools before calling"));
+  }
+
+  private endConnection(reason: unknown): Promise<void> {
+    this.toolLifetime.abort(reason);
+    this.toolLifetime = new AbortController();
+    this.recovery = undefined;
+    return this.closeSession();
+  }
+
+  private async closeSession(reason?: DOMException): Promise<void> {
     ++this.connectionVersion;
-    this.connectionAbort?.abort();
+    this.connectionAbort?.abort(reason);
     this.authProvider.cancelAuthorization();
     this.connecting = undefined;
     const client = this.client;
@@ -324,6 +343,7 @@ export class MCPClient implements ToolProvider {
     this.instructions = undefined;
     this.discovery = undefined;
     this.toolDefinitions.clear();
+    this.executableTools.clear();
     this.activeToolCalls.clear();
     this.elicitations.clear();
     this.notifyApps("disconnect");
@@ -335,17 +355,17 @@ export class MCPClient implements ToolProvider {
     for (const listener of this.appListeners) listener(kind);
   }
 
-  private async recoverSession(client: NativeMCPClient): Promise<NativeMCPClient | undefined> {
+  private async recoverSession(client: NativeMCPClient): Promise<void> {
+    // Let the SDK deliver the original HTTP failure before closing its transport.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (this.client !== client) return;
-    const closing = this.disconnect();
+    const closing = this.closeSession(SESSION_EXPIRED);
     const version = this.connectionVersion;
     await closing;
-    if (this.connectionVersion !== version) return;
-    await this.startConnection(true);
-    return this.connectionVersion === version + 1 ? (this.client ?? undefined) : undefined;
+    if (this.connectionVersion === version) await this.startConnection(true);
   }
 
-  private loadTools(client: NativeMCPClient | undefined, definitions: Map<string, MCPTool>): Promise<void> {
+  private loadTools(client: NativeMCPClient | undefined): Promise<void> {
     if (!client || this.client !== client) return Promise.resolve();
     if (this.discovery?.client === client) {
       this.discovery.dirty = true;
@@ -358,16 +378,15 @@ export class MCPClient implements ToolProvider {
         while (discovery.dirty && this.client === client) {
           discovery.dirty = false;
           const nativeTools = client.capabilities.tools ? await client.tools() : [];
-          definitions.clear();
-          for (const tool of nativeTools) definitions.set(tool.name, tool);
           if (this.client !== client) return;
           if (discovery.dirty) continue;
           this.toolDefinitions = new Map(
-            [...definitions.values()].flatMap((tool) => [
+            nativeTools.flatMap((tool) => [
               [tool.name, tool],
               [mcpToolName(this.id, tool.name), tool],
             ]),
           );
+          this.executableTools.clear();
           const tools: Tool[] = [];
           for (const tool of nativeTools) {
             if (isToolVisibilityAppOnly(tool)) continue;
@@ -381,6 +400,7 @@ export class MCPClient implements ToolProvider {
               );
               continue;
             }
+            this.executableTools.set(tool.name, { definition: tool, inputSchema });
             tools.push(this.toTool(tool, client, inputSchema));
           }
           this.tools = tools;
@@ -392,7 +412,32 @@ export class MCPClient implements ToolProvider {
       });
     return discovery.promise;
   }
+
+  private isReadOnly(tool: MCPTool): boolean {
+    return tool.annotations?.readOnlyHint ?? (this.id === "internet" && INTERNET_READS.has(tool.name));
+  }
+
+  private async recoveredTool(
+    tool: MCPTool,
+    args: Record<string, unknown>,
+    lifetime: AbortSignal,
+    context?: ToolContext,
+    failure?: unknown,
+  ) {
+    const signal = context?.signal ? AbortSignal.any([context.signal, lifetime]) : lifetime;
+    const recovery = this.recovery;
+    if (recovery) await withAbort(signal, () => recovery.promise);
+    signal.throwIfAborted();
+    // Only published, model-visible tools are indexed here, by exact remote name.
+    const current = this.executableTools.get(tool.name);
+    if (!this.client || !current || (this.isReadOnly(tool) && !this.isReadOnly(current.definition)))
+      throw failure ?? new Error("MCP tool changed; reload tools before calling");
+    const input = parseWithStandardSchema<Record<string, unknown>>(current.inputSchema, args);
+    return { client: this.client, tool: current.definition, args: input };
+  }
+
   private toTool(tool: MCPTool, client: NativeMCPClient, inputSchema: Tool["inputSchema"]): Tool {
+    const lifetime = this.toolLifetime.signal;
     const presentation = this.id === "internet" ? internetToolPresentation(tool.name) : {};
     const title =
       presentation.title ??
@@ -401,29 +446,21 @@ export class MCPClient implements ToolProvider {
       getToolDisplayName(tool.name);
     const invoke = async (args: Record<string, unknown>, context?: ToolContext) => {
       annotateMcpSpan(this.url, this.id, tool.name, context);
-      const params = { name: tool.name, arguments: args };
-      let resultClient = client;
-      let resultTool = tool;
+      lifetime.throwIfAborted();
+      let target = { client, tool, args };
+      if (this.recovery || this.client !== client) target = await this.recoveredTool(tool, args, lifetime, context);
+      const call = () => this.callTool(target.client, { name: target.tool.name, arguments: target.args }, context);
       let result: CallToolResult;
       try {
-        result = await this.callTool(client, params, context);
+        result = await call();
       } catch (error) {
-        const recovery = error instanceof Error && this.rejectedToolPosts.get(error);
-        if (!recovery || tool.annotations?.readOnlyHint !== true) throw error;
-        const next = context?.signal ? await withAbort(context.signal, () => recovery) : await recovery;
         context?.signal?.throwIfAborted();
-        const definition = this.toolDefinitions.get(tool.name);
-        if (
-          !next ||
-          next !== this.client ||
-          definition?.name !== tool.name ||
-          definition.annotations?.readOnlyHint !== true ||
-          isToolVisibilityAppOnly(definition)
-        )
-          throw error;
-        resultClient = next;
-        resultTool = definition;
-        result = await this.callTool(next, params, context);
+        const rejected = error instanceof Error && this.recovery?.rejectedPosts.has(error);
+        // A task that already started may still be polling when a sibling loses the session.
+        const interrupted = error === SESSION_EXPIRED && target.tool.execution?.taskSupport !== "required";
+        if ((!rejected && !interrupted) || !this.isReadOnly(target.tool)) throw error;
+        target = await this.recoveredTool(target.tool, target.args, lifetime, context, error);
+        result = await call();
       }
       context?.signal?.throwIfAborted();
       if (result.isError) {
@@ -434,7 +471,7 @@ export class MCPClient implements ToolProvider {
             `MCP tool "${tool.name}" returned an error`,
         });
       }
-      return { result, resultClient, resultTool };
+      return { result, resultClient: target.client, resultTool: target.tool };
     };
     return {
       name: mcpToolName(this.id, tool.name),
@@ -444,8 +481,7 @@ export class MCPClient implements ToolProvider {
       inputSchema,
       ...presentation,
       title,
-      // The built-in internet server only searches and reads.
-      parallel: this.id === "internet" || tool.annotations?.readOnlyHint === true,
+      parallel: this.isReadOnly(tool),
       script: {
         outputSchema: tool.outputSchema,
         execute: async (args, context) => {
