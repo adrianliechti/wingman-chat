@@ -11,7 +11,7 @@ export function browserMcpTransport(
     initialized: (identity: ServerIdentity) => void;
     notification: (method: string, params?: Record<string, unknown>) => void;
     closed: () => void;
-    sessionLost: () => void;
+    sessionLost: (error: SdkHttpError, method?: string) => void;
   },
 ): Transport {
   const handshakes = new Set<JSONRPCRequest["id"]>();
@@ -38,7 +38,8 @@ export function browserMcpTransport(
           bridge.onmessage?.({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
           return;
         }
-        if (!handshake && sessionId && error instanceof SdkHttpError && error.data.status === 404) hooks.sessionLost();
+        if (!handshake && sessionId && error instanceof SdkHttpError && error.data.status === 404)
+          hooks.sessionLost(error, "method" in message ? message.method : undefined);
         throw error;
       }
     },
