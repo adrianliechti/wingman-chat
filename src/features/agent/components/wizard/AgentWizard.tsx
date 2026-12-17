@@ -1,11 +1,10 @@
 import { Dialog, Transition } from "@headlessui/react";
-import { Bot, ClipboardCheck, Folder, LayoutGrid, Puzzle, Wrench, X, Zap } from "lucide-react";
+import { Bot, ClipboardCheck, Folder, Puzzle, Wrench, X, Zap } from "lucide-react";
 import { Fragment, useCallback, useMemo, useReducer, useState } from "react";
 import { useAgents } from "@/features/agent/hooks/useAgents";
 import { usePlugins } from "@/features/plugins/hooks/usePlugins";
 import { triggerAgentImport } from "@/features/settings/lib/agentImportExport";
 import { getConfig } from "@/shared/config";
-import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { notify } from "@/shared/lib/notify";
 import { IdentityStep } from "./steps/IdentityStep";
 import { KnowledgeStep } from "./steps/KnowledgeStep";
@@ -13,7 +12,6 @@ import { PluginsStep } from "./steps/PluginsStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { SkillsStep } from "./steps/SkillsStep";
 import { ToolsStep } from "./steps/ToolsStep";
-import { TypeStep } from "./steps/TypeStep";
 import { WizardNavFooter } from "./WizardNavFooter";
 import { type StepDef, WizardStepIndicator } from "./WizardStepIndicator";
 
@@ -23,8 +21,6 @@ interface WizardState {
   currentStep: number;
   visitedSteps: Set<number>;
   showValidation: boolean;
-
-  agentType: "model" | "realtime";
 
   name: string;
   instructions: string;
@@ -40,9 +36,7 @@ interface WizardState {
 }
 
 export type WizardAction =
-  | { type: "SET_STEP"; step: number }
-  | { type: "SHOW_VALIDATION" }
-  | { type: "SET_AGENT_TYPE"; value: "model" | "realtime" }
+  | { type: "SET_STEP"; step: number; showValidation?: boolean }
   | { type: "SET_NAME"; value: string }
   | { type: "SET_INSTRUCTIONS"; value: string }
   | { type: "TOGGLE_SKILL"; name: string }
@@ -59,7 +53,6 @@ function initialState(): WizardState {
     currentStep: 0,
     visitedSteps: new Set([0]),
     showValidation: false,
-    agentType: "model",
     name: "",
     instructions: "",
     selectedSkills: [],
@@ -76,19 +69,13 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
     case "SET_STEP": {
       const visited = new Set(state.visitedSteps);
       visited.add(action.step);
-      return { ...state, currentStep: action.step, visitedSteps: visited, showValidation: false };
-    }
-    case "SHOW_VALIDATION":
-      return { ...state, showValidation: true };
-    case "SET_AGENT_TYPE":
       return {
         ...state,
-        agentType: action.value,
-        model: action.value === "realtime" ? "realtime" : "",
-        currentStep: 0,
-        visitedSteps: new Set([0]),
-        showValidation: false,
+        currentStep: action.step,
+        visitedSteps: visited,
+        showValidation: action.showValidation ?? false,
       };
+    }
     case "SET_NAME":
       return { ...state, name: action.value };
     case "SET_INSTRUCTIONS":
@@ -128,14 +115,8 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
 
 // ── Steps config ──
 
-function getSteps(hasPlugins: boolean, hasVoice: boolean): StepDef[] {
-  const steps: StepDef[] = [];
-
-  if (hasVoice) {
-    steps.push({ id: "type", label: "Type", icon: LayoutGrid });
-  }
-
-  steps.push({ id: "identity", label: "Identity", icon: Bot });
+function getSteps(hasPlugins: boolean): StepDef[] {
+  const steps: StepDef[] = [{ id: "identity", label: "Identity", icon: Bot }];
   if (hasPlugins) {
     steps.push({ id: "plugins", label: "Plugins", icon: Puzzle });
   }
@@ -161,36 +142,27 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
 
   // Keep the step reachable when a hub is configured so the first plugin can be installed here
   const hasPlugins = plugins.length > 0 || Boolean(getConfig().plugins?.url);
-  const hasVoice = !!useModelFeatures().voice;
-  const steps = useMemo(() => getSteps(hasPlugins, hasVoice), [hasPlugins, hasVoice]);
+  const steps = useMemo(() => getSteps(hasPlugins), [hasPlugins]);
   const isLastStep = state.currentStep === steps.length - 1;
   const currentStepId = steps[state.currentStep]?.id;
 
-  // Type step (or identity step without a voice model) requires a name
-  const canAdvanceFromNameStep = !!state.name.trim();
-  const nameStepId = steps.find((s) => s.id === "type") ? "type" : "identity";
+  const trimmedName = state.name.trim();
+  const validateName = useCallback(() => {
+    if (trimmedName) return true;
+    dispatch({ type: "SET_STEP", step: 0, showValidation: true });
+    return false;
+  }, [trimmedName]);
 
-  const handleNext = useCallback(() => {
-    if (currentStepId === nameStepId && !canAdvanceFromNameStep) {
-      dispatch({ type: "SHOW_VALIDATION" });
-      return;
-    }
-    if (state.currentStep < steps.length - 1) {
-      dispatch({ type: "SET_STEP", step: state.currentStep + 1 });
-    }
-  }, [currentStepId, nameStepId, canAdvanceFromNameStep, state.currentStep, steps.length]);
-
-  const handleBack = useCallback(() => {
-    if (state.currentStep > 0) {
-      dispatch({ type: "SET_STEP", step: state.currentStep - 1 });
-    }
-  }, [state.currentStep]);
-
-  const handleStepClick = useCallback((index: number) => {
-    dispatch({ type: "SET_STEP", step: index });
-  }, []);
+  const goToStep = useCallback(
+    (step: number) => {
+      if (step > 0 && !validateName()) return;
+      dispatch({ type: "SET_STEP", step });
+    },
+    [validateName],
+  );
 
   const handleCreate = useCallback(async () => {
+    if (!validateName()) return;
     const s = state;
     setIsCreating(true);
     const options = {
@@ -202,7 +174,7 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
       memory: s.memory || undefined,
     };
     try {
-      const agent = await createAgent(s.name.trim(), options);
+      const agent = await createAgent(trimmedName, options);
 
       // Bind the entire batch to the created agent before closing the wizard.
       void (async () => {
@@ -214,7 +186,7 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
       console.error("Failed to create agent:", error);
     }
     setIsCreating(false);
-  }, [state, createAgent, addFile, onClose]);
+  }, [state, trimmedName, validateName, createAgent, addFile, onClose]);
 
   const handleClose = useCallback(() => {
     dispatch({ type: "RESET" });
@@ -267,21 +239,18 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
                   steps={steps}
                   currentStep={state.currentStep}
                   visitedSteps={state.visitedSteps}
-                  onStepClick={handleStepClick}
+                  onStepClick={goToStep}
                 />
 
                 {/* Step content */}
                 <div className="px-5 py-4 flex-1 overflow-y-auto">
-                  {currentStepId === "type" && (
-                    <TypeStep
-                      agentType={state.agentType}
+                  {currentStepId === "identity" && (
+                    <IdentityStep
                       name={state.name}
-                      showValidation={state.showValidation}
+                      nameError={state.showValidation && !trimmedName}
+                      instructions={state.instructions}
                       dispatch={dispatch}
                     />
-                  )}
-                  {currentStepId === "identity" && (
-                    <IdentityStep instructions={state.instructions} dispatch={dispatch} />
                   )}
                   {currentStepId === "plugins" && (
                     <PluginsStep selectedPlugins={state.selectedPlugins} dispatch={dispatch} />
@@ -313,8 +282,8 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
                   currentStep={state.currentStep}
                   totalSteps={steps.length}
                   isLastStep={isLastStep}
-                  onBack={handleBack}
-                  onNext={handleNext}
+                  onBack={() => goToStep(state.currentStep - 1)}
+                  onNext={() => goToStep(state.currentStep + 1)}
                   onCreate={handleCreate}
                   onImport={triggerAgentImport}
                   isCreating={isCreating}

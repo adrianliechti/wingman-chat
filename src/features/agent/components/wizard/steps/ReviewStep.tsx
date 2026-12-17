@@ -1,8 +1,9 @@
-import { ChevronDown, FileText, Mic, Puzzle, ToggleLeft, ToggleRight, Wrench, Zap } from "lucide-react";
+import { ChevronDown, FileText, Puzzle, ToggleLeft, ToggleRight, Wrench, Zap } from "lucide-react";
 import { type Dispatch, useId } from "react";
 import { useChatModel } from "@/features/chat/hooks/useChat";
 import { getSavedModelId } from "@/features/chat/hooks/useModels";
 import { usePlugins } from "@/features/plugins/hooks/usePlugins";
+import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { defaultModelId } from "@/shared/lib/models";
 import { ModelDropdown } from "@/shared/ui/ModelDropdown";
 import type { WizardAction } from "../AgentWizard";
@@ -34,8 +35,13 @@ export function ReviewStep({
   const modelSelectId = useId();
   const { models } = useChatModel();
   const { plugins } = usePlugins();
+  const { voice } = useModelFeatures();
 
   const effectiveModel = model || defaultModelId(models, getSavedModelId());
+  const modelName =
+    effectiveModel === "realtime"
+      ? "Real-time Voice"
+      : (models.find((m) => m.id === effectiveModel)?.name ?? effectiveModel);
 
   return (
     <div className="space-y-4">
@@ -45,45 +51,34 @@ export function ReviewStep({
       />
 
       {/* Model */}
-      {model === "realtime" ? (
-        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-neutral-200/60 dark:border-neutral-700/60 bg-white/30 dark:bg-neutral-900/20">
-          <Mic size={14} className="text-neutral-500 dark:text-neutral-400 shrink-0" />
-          <div>
-            <div className="text-xs font-medium text-neutral-700 dark:text-neutral-300">Real-time Voice Mode</div>
-            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-              This agent uses low-latency real-time voice conversation.
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div>
-          <label
-            htmlFor={modelSelectId}
-            className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1.5"
-          >
-            Model
-          </label>
-          <ModelDropdown
-            models={models}
-            value={effectiveModel}
-            onChange={(modelId) => dispatch({ type: "SET_MODEL", id: modelId })}
-            trigger={({ getProps }) => (
-              <button
-                id={modelSelectId}
-                type="button"
-                {...getProps()}
-                className="w-full flex items-center justify-between rounded-lg bg-white/40 dark:bg-neutral-900/60 py-2 pl-3 pr-8 text-sm text-neutral-900 dark:text-neutral-100 border border-neutral-200/60 dark:border-neutral-700/60 focus:ring-2 focus:ring-neutral-500/60 hover:border-neutral-300/80 dark:hover:border-neutral-600/80 transition-colors backdrop-blur-lg cursor-pointer text-left"
-              >
-                <span className="truncate">{models.find((m) => m.id === effectiveModel)?.name ?? effectiveModel}</span>
-                <ChevronDown
-                  size={14}
-                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 transition-transform"
-                />
-              </button>
-            )}
-          />
-        </div>
-      )}
+      <div>
+        <label
+          htmlFor={modelSelectId}
+          className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1.5"
+        >
+          Model
+        </label>
+        <ModelDropdown
+          models={models}
+          value={effectiveModel}
+          includeRealtime={!!voice}
+          onChange={(modelId) => dispatch({ type: "SET_MODEL", id: modelId })}
+          trigger={({ getProps }) => (
+            <button
+              id={modelSelectId}
+              type="button"
+              {...getProps()}
+              className="relative w-full flex items-center justify-between rounded-lg bg-white/40 dark:bg-neutral-900/60 py-2 pl-3 pr-8 text-sm text-neutral-900 dark:text-neutral-100 border border-neutral-200/60 dark:border-neutral-700/60 focus:ring-2 focus:ring-neutral-500/60 hover:border-neutral-300/80 dark:hover:border-neutral-600/80 transition-colors backdrop-blur-lg cursor-pointer text-left"
+            >
+              <span className="truncate">{modelName}</span>
+              <ChevronDown
+                size={14}
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 transition-transform"
+              />
+            </button>
+          )}
+        />
+      </div>
 
       {/* Summary */}
       <div className="rounded-lg border border-neutral-200/60 dark:border-neutral-700/60 bg-white/30 dark:bg-neutral-900/20 divide-y divide-neutral-200/40 dark:divide-neutral-700/40">
