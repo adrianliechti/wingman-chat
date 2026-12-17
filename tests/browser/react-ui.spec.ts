@@ -1,5 +1,14 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { mcpToolName } from "../../src/features/settings/lib/mcpToolNames";
+import {
+  details,
+  filledLetter,
+  letter,
+  timeOff,
+  timeOffRequest,
+  twoDaysOff,
+  unmark,
+} from "../../src/shared/lib/test-support/revisionDrafts";
 import { isolateOpfs } from "./helpers/opfs";
 
 base("native TanStack phases survive prebundling and a persisted wire round trip", async ({ page }) => {
@@ -1126,6 +1135,140 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await expect(page.locator('[data-role="assistant"]').last()).toContainText(final.trim());
   });
 }
+
+test("chat highlights the name and second date in both the email and the shorter reply", async ({ page }) => {
+  await open(page);
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  const markdown = (text: string) =>
+    text
+      .replace("Here's a draft you can send:", "Here's a draft you can send:\n\n---")
+      .replace("Subject:", "**Subject:**")
+      .replace("Thanks,\nChristian", "Thanks,  \nChristian")
+      .replace("Shorter version for chat or Teams:\n\n", "---\n\n**Shorter version for chat or Teams:**\n\n> ");
+  await input.fill("write a messag to my boss and ask if the 24th of december is free");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
+  await page.evaluate((text) => window.reactUiE2E.finish(text), markdown(timeOff));
+  await expect(page.getByText("Hi [Boss's name],")).toBeVisible();
+  await input.fill(timeOffRequest);
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
+  await page.evaluate((text) => window.reactUiE2E.finish(text), markdown(unmark(twoDaysOff)));
+  const highlighted = () => page.evaluate(() => Array.from(CSS.highlights.get("chat-change") ?? [], String));
+  await expect
+    .poll(highlighted, { timeout: 5000 })
+    .toEqual([
+      "Days",
+      "and 31",
+      "Adrian",
+      "and Thursday, 31 December",
+      "Before each day, I'll finish",
+      "Adrian",
+      "and 31",
+      "both days",
+    ]);
+});
+
+test("chat highlights all filled fields in a complete resignation email", async ({ page }) => {
+  await open(page);
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  const markdown = (text: string) => text.replace("Subject:", "**Subject:**").replace(/([^\n])\n(?!\n)/g, "$1  \n");
+  await input.fill("Write a resignation email with spaces for my details.");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
+  await page.evaluate((text) => window.reactUiE2E.finish(text), markdown(letter));
+  await expect(page.getByText("Dear [Boss's Name],")).toBeVisible();
+  await input.fill(details);
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
+  await page.evaluate((text) => window.reactUiE2E.finish(text), markdown(unmark(filledLetter)));
+  const highlighted = () => page.evaluate(() => Array.from(CSS.highlights.get("chat-change") ?? [], String));
+  await expect
+    .poll(highlighted, { timeout: 5000 })
+    .toEqual([
+      "Rutzer",
+      "Adrian Keller",
+      "Operations Manager",
+      "Alpine Press",
+      "three",
+      "31 March 2027",
+      "Rutzer",
+      "41 44 555 01 23",
+    ]);
+});
+
+test("chat highlights the recipient and both surname replacements in one revision", async ({ page }) => {
+  await open(page);
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  const draft = `Here's a resignation email you can adapt:
+
+---
+
+**Subject:** Resignation – Christian [Last Name]
+
+Dear [Boss's Name],
+
+I am writing to formally resign from my position as [Job Title] at [Company Name].
+
+Thank you again for everything. I wish you and the team continued success.
+
+Kind regards,\\
+Christian [Last Name]\\
+[Phone number]`;
+  await input.fill("write a mail to my boss that i resign");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
+  await page.evaluate((text) => window.reactUiE2E.finish(text), draft);
+  await expect(page.getByText("Dear [Boss's Name],")).toBeVisible();
+
+  await input.fill("my bosses name is adrian and my lastname rutzer");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
+  const revised = draft
+    .replace("Here's a resignation email you can adapt:", "Here's the email with your names filled in:")
+    .replaceAll("[Last Name]", "Rutzer")
+    .replace("[Boss's Name]", "Adrian");
+  await page.evaluate((text) => window.reactUiE2E.finish(text), revised);
+  const highlighted = () => page.evaluate(() => Array.from(CSS.highlights.get("chat-change") ?? [], String));
+  await expect.poll(highlighted, { timeout: 5000 }).toEqual(["Rutzer", "Adrian", "Rutzer"]);
+});
+
+test("chat highlights only the latest edits to a formatted email and can show them again", async ({ page }) => {
+  await open(page);
+  const input = page.getByRole("textbox", { name: "Chat message input" });
+  const body = `Thanks for taking the time to meet with us. These monthly rates are valid until **Friday**.
+
+| Plan | Currency | Price |
+| --- | --- | ---: |
+| Basic | CHF | 50 |
+| Plus | CHF | 80 |
+| Pro | CHF | 120 |
+
+Best wishes,
+Sam`;
+  await input.fill("Write an email to Alex");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
+  await page.evaluate((body) => window.reactUiE2E.finish("Dear Alex,\n\n" + body), body);
+  await expect(page.getByText("Dear Alex,")).toBeVisible();
+  await input.fill("Change the greeting to Hello");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(2);
+  await page.evaluate((body) => window.reactUiE2E.finish("**Hello**,\n\n" + body), body);
+
+  const highlighted = () => page.evaluate(() => Array.from(CSS.highlights.get("chat-change") ?? [], String));
+  await expect.poll(highlighted, { timeout: 5000 }).toEqual(["Hello"]);
+  await page.evaluate(() => CSS.highlights.delete("chat-change"));
+  await page.getByRole("button", { name: "Show changes" }).click();
+  await expect.poll(highlighted).toEqual(["Hello"]);
+
+  await input.fill("Extend the deadline to Monday and lower Plus to CHF 50 and Pro to CHF 80.");
+  await input.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(3);
+  const revised = body.replace("Friday", "Monday").replace("80", "50").replace("120", "80");
+  await page.evaluate((body) => window.reactUiE2E.finish("**Hello**,\n\n" + body), revised);
+  await expect.poll(highlighted, { timeout: 5000 }).toEqual(["Monday", "50", "80"]);
+});
 
 test("compiled chat keeps stream DOM stable, measures the composer and updates virtualized search", async ({
   page,

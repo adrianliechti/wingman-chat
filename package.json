@@ -31,7 +31,8 @@
     "generate:ui-reference": "node scripts/generate-inline-ui-reference.mjs",
     "generate:app-icons": "node scripts/generate-app-icons.mjs",
     "check:ui-reference": "node scripts/generate-inline-ui-reference.mjs --check",
-    "preview": "vp preview"
+    "preview": "vp preview",
+    "benchmark:revisions": "node tests/benchmarks/revisions.mjs"
   },
   "dependencies": {
     "@a2ui/web_core": "0.17.0",

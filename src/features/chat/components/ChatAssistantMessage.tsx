@@ -380,7 +380,7 @@ export const ChatAssistantMessage = memo(function ChatAssistantMessage({
               .slice(foldedParts, partIndex)
               .some((p) => p.type === "thinking" || p.type === "tool-call");
             return (
-              <div key={partKey} className={cn(hasPrecedingItems && "mt-2")}>
+              <div key={partKey} data-message-text className={cn(hasPrecedingItems && "mt-2")}>
                 <Markdown
                   isStreaming={!!(isLast && isResponding)}
                   onOpenArtifact={handleOpenArtifact}

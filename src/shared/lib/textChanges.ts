@@ -1,119 +1,211 @@
-import { diffWordsWithSpace } from "diff";
-import { textRange, visibleTextNodes, type TextNodeSpan } from "./textSearch";
+import { textRange, visibleTextNodes, type TextNodeSpan } from "./textSearch.ts";
+import { diffArrays } from "diff";
+import { align, key, MIN_SCORE, weight, type Token, type Unit } from "./revisionAlignment.ts";
 
 export type TextSpan = [start: number, end: number];
 
-/** Earlier text a reply may revise, in order of preference. */
 export interface ChangeSources {
-  /** Blocks of the previous turn's replies. */
   previous: string[];
-  /** Blocks of the prompt, which may paste or quote the text to revise. */
   prompt: string[];
 }
 
-/** Share of words (Dice coefficient) two blocks must share to count as revisions of each other. */
-const MIN_SIMILARITY = 0.5;
-
-/** Words in the reply and its sources beyond which comparing is skipped. */
 export const MAX_WORDS = 10_000;
 
-const WORD = /[\p{L}\p{N}_]+/gu;
-const MEANINGFUL = /[\p{L}\p{N}]/u;
-const SENTENCE_END = /(?<=[.!?])\s+(?=\S)/u;
+const WORD =
+  /[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*(?:['’][\p{L}\p{M}\p{N}_]+)*|[!=<>]=+|&&|\|\||=>|[=<>]|(?<=\s)[+*/%-](?=\s)/gu;
+const UNSEGMENTED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("und", { granularity: "word" }) : null;
 const QUOTED = /"([^"\n]+)"|“([^”\n]+)”|„([^“”\n]+)[“”]|«([^»\n]+)»|`([^`\n]+)`|(?<!\p{L})'([^'\n]+)'(?!\p{L})/gu;
 
-const countWords = (text: string) => text.match(WORD)?.length ?? 0;
-
-/** A block and, when it has several, its sentences, so a sentence moved into its own block still matches. */
-function segments(text: string): string[] {
-  const sentences = text.split(SENTENCE_END);
-  return sentences.length > 1 ? [text, ...sentences] : [text];
+function tokenize(text: string, block: number, limit: number): Unit {
+  const tokens: Token[] = [];
+  let end = 0;
+  function append(value: string, start: number) {
+    const gap = text.slice(end, start);
+    end = start + value.length;
+    tokens.push({
+      value: value.normalize().replaceAll("’", "'"),
+      start,
+      end,
+      newLine: gap.includes("\n"),
+      newSentence: /[.!?]\s|[。！？\n]/u.test(gap),
+    });
+  }
+  for (const match of text.matchAll(WORD)) {
+    if (tokens.length >= limit) break;
+    if (!segmenter || !UNSEGMENTED.test(match[0])) append(match[0], match.index);
+    else
+      for (const part of segmenter.segment(match[0])) {
+        if (tokens.length >= limit) break;
+        if (part.isWordLike) append(part.segment, match.index + part.index);
+      }
+  }
+  return { tokens, block };
 }
 
-function quotations(text: string): string[] {
-  return Array.from(text.matchAll(QUOTED), (match) => match.slice(1).find(Boolean)?.trim() ?? "").filter(Boolean);
+function split(tokens: Token[], boundary: "newLine" | "newSentence") {
+  const parts: Token[][] = [];
+  for (const token of tokens) {
+    if (!parts.length || token[boundary]) parts.push([]);
+    parts[parts.length - 1].push(token);
+  }
+  return parts;
 }
 
-interface Match {
-  similarity: number;
-  spans: TextSpan[];
-  block?: number;
+function sentences({ tokens, block }: Unit): Unit[] {
+  return split(tokens, "newSentence").map((part) => ({ tokens: part, block }));
 }
 
-interface Source {
-  text: string;
-  block?: number;
-}
+const span = (tokens: Token[]): TextSpan => [tokens[0].start, tokens[tokens.length - 1].end];
 
-function compare(source: string, next: string, nextWords: number): Match | null {
-  const sourceWords = countWords(source);
-  if (!sourceWords || (2 * Math.min(sourceWords, nextWords)) / (sourceWords + nextWords) < MIN_SIMILARITY) return null;
-  const match = diff(source, next, sourceWords + nextWords);
-  return match.similarity >= MIN_SIMILARITY ? match : null;
-}
-
-function diff(source: string, next: string, totalWords: number): Match {
-  let kept = 0;
-  let offset = 0;
+/** Only run the bounded edit script on aligned pairs. Diff backwards so the removed
+ * tokens have the exact display offsets, including repeated words and Unicode. */
+function compare(source: Unit, next: Unit, requested?: Set<string>) {
+  const changes = diffArrays(next.tokens, source.tokens, {
+    comparator: (a, b) => a.value === b.value,
+    maxEditLength: 256,
+  });
+  if (!changes) return null;
   const spans: TextSpan[] = [];
-  for (const part of diffWordsWithSpace(source, next)) {
-    if (part.removed) continue;
-    const end = offset + part.value.length;
-    if (!part.added) kept += countWords(part.value);
-    else if (MEANINGFUL.test(part.value)) {
-      const lead = part.value.length - part.value.trimStart().length;
-      const trail = part.value.length - part.value.trimEnd().length;
-      spans.push([offset + lead, end - trail]);
-    }
-    offset = end;
+  let kept = 0;
+  let supplied = !!requested?.size;
+  for (const part of changes) {
+    if (part.added) continue;
+    if (part.removed) {
+      supplied &&= part.value.every((token) => !!requested?.has(token.value.toLowerCase()));
+      spans.push(...split(part.value, "newLine").map(span));
+    } else for (const token of part.value) kept += weight(token.value);
   }
-  return { similarity: (2 * kept) / totalWords, spans };
+  const score = (2 * kept) / (source.tokens.length + next.tokens.length);
+  return { spans, score, supplied: supplied && spans.length > 0 };
 }
 
-/**
- * The most similar source. A source containing `next` either holds it unchanged
- * (a previous reply) or merely asks for it (a prompt), so it is ignored.
- */
-function bestMatch(sources: Source[], next: string, nextWords: number, containsMeansUnchanged: boolean) {
-  let best: Match | null = null;
-  for (const { text, block } of sources) {
-    if (text.includes(next)) {
-      if (containsMeansUnchanged) return { similarity: 1, spans: [], block };
-      continue;
+/** Infer edits in gaps only if the surrounding matched text supplies enough context.
+ * Unpaired prefaces and trailing commentary are outside the draft. */
+function fillGaps(
+  source: Unit[],
+  target: Unit[],
+  links: (number | undefined)[],
+  result: (TextSpan[] | null)[],
+  requested: Set<string>,
+) {
+  let last = -1;
+  for (let i = 0; i <= target.length; i++) {
+    if (i < target.length && !result[i]) continue;
+    const start = last + 1;
+    const from = last < 0 ? 0 : links[last]! + 1;
+    const to = i === target.length ? source.length : links[i]!;
+    const left = target[last]?.tokens.length ?? 0;
+    const right = target[i]?.tokens.length ?? 0;
+    last = i;
+    if (to < from || i <= start) continue;
+    const equal = to - from === i - start;
+    const inside = left > 0 && right > 0;
+    for (let j = start; j < i; j++) {
+      const next = target[j];
+      // Work outwards from the nearest known boundary. This tolerates added
+      // commentary before or after the revised passage.
+      const index = right > left ? to - (i - j) : from + j - start;
+      const old = index >= from && index < to ? source[index] : undefined;
+      const match = old && compare(old, next, requested);
+      if (match?.supplied) {
+        result[j] = match.spans;
+        continue;
+      }
+      const size = Math.max(next.tokens.length, old?.tokens.length ?? 0);
+      const supported = inside ? left + right >= size : equal && i - start === 1 && left + right >= 2 * size;
+      if (supported && (equal || to === from))
+        result[j] = match && match.score >= MIN_SCORE / 2 ? match.spans : [span(next.tokens)];
     }
-    const match = compare(text, next, nextWords);
-    if (match && (!best || match.similarity > best.similarity)) best = { ...match, block };
   }
-  return best;
 }
 
-/**
- * Spans per block of a reply. A block too short to pass the similarity check is still
- * compared with the previous block between the ones its neighbours matched.
- */
+function draftSpans(source: Unit[], target: Unit[], requested: Set<string>) {
+  const links = align(source, target);
+  const result = target.map((unit, i) => {
+    const position = links[i];
+    if (position === undefined) return null;
+    const match = compare(source[position], unit, requested);
+    return match && (match.score >= MIN_SCORE || match.supplied) ? match.spans : null;
+  });
+  fillGaps(source, target, links, result, requested);
+
+  const originals = source.flatMap((unit, block) => sentences({ ...unit, block }));
+  const revised = target.flatMap((unit, block) => sentences({ ...unit, block }));
+  if (originals.length === source.length && revised.length === target.length) return result;
+  const sentenceLinks = align(originals, revised, links);
+  const grouped = target.map(() => [] as (TextSpan[] | null)[]);
+  revised.forEach((sentence, i) => {
+    const position = sentenceLinks[i];
+    const match = position !== undefined && compare(originals[position], sentence, requested);
+    grouped[sentence.block].push(match && (match.score >= MIN_SCORE || match.supplied) ? match.spans : null);
+  });
+  return result.map((fallback, i) => {
+    // A narrower sentence match cannot improve an unchanged or deletion-only block.
+    if (fallback?.length === 0) return fallback;
+    const parts = grouped[i];
+    const missing = parts.filter((part) => part === null).length;
+    if (!missing) return parts.flatMap((part) => part ?? []);
+    const position = links[i];
+    if (!fallback || position === undefined || parts.length - missing < sentences(source[position]).length)
+      return fallback;
+    const units = sentences(target[i]);
+    return parts.flatMap((part, j) => part ?? [span(units[j].tokens)]);
+  });
+}
+
 export function changedBlockSpans(blocks: string[], sources: ChangeSources): TextSpan[][] {
-  const words = blocks.map(countWords);
-  const total = [...sources.previous, ...sources.prompt].reduce(
-    (sum, text) => sum + countWords(text),
-    words.reduce((sum, count) => sum + count, 0),
-  );
-  if (total > MAX_WORDS) return blocks.map(() => []);
-  const previous = sources.previous.flatMap((text, block) =>
-    segments(text).map((segment) => ({ text: segment, block })),
-  );
-  const prompt = sources.prompt.flatMap((text) => [...segments(text), ...quotations(text)]).map((text) => ({ text }));
-  const matches = blocks.map((next, index) => {
-    if (!words[index]) return null;
-    return bestMatch(previous, next, words[index], true) ?? bestMatch(prompt, next, words[index], false);
+  const result: TextSpan[][] = blocks.map(() => []);
+  let remaining = MAX_WORDS;
+  function units(lines: string[]) {
+    const parsed: Unit[] = [];
+    for (let i = 0; i < lines.length && remaining >= 0; i++) {
+      // Stop at the first excess token, including in languages without spaces.
+      const unit = tokenize(lines[i], i, remaining + 1);
+      remaining -= unit.tokens.length;
+      if (unit.tokens.length) parsed.push(unit);
+    }
+    return parsed;
+  }
+  const next = units(blocks);
+  const previous = units(sources.previous);
+  const prompt = units(sources.prompt);
+  if (remaining < 0 || !next.length) return result;
+
+  const requested = new Set(prompt.flatMap((line) => line.tokens.map((token) => token.value.toLowerCase())));
+  const matches = draftSpans(previous, next, requested);
+  const unmatched: Unit[] = [];
+  next.forEach((unit, i) => {
+    const spans = matches[i];
+    if (spans) result[unit.block] = spans;
+    else unmatched.push(unit);
   });
-  return matches.map((match, index) => {
-    if (match) return match.spans;
-    const before = matches[index - 1]?.block;
-    const after = matches[index + 1]?.block;
-    if (!words[index] || before === undefined || after !== before + 2) return [];
-    const source = sources.previous[before + 1];
-    return diff(source, blocks[index], countWords(source) + words[index]).spans;
-  });
+  if (!unmatched.length || !prompt.length) return result;
+
+  // Align quoted originals first, then pasted paragraphs. An instruction alone
+  // needs stronger similarity since it often repeats words from the answer.
+  const outputs = new Set(unmatched.map(key));
+  const quotes = sources.prompt
+    .flatMap((line) => Array.from(line.matchAll(QUOTED), (match) => match.slice(1).find(Boolean) ?? ""))
+    .map((text, i) => tokenize(text, i, MAX_WORDS))
+    .filter((quote) => quote.tokens.length && !outputs.has(key(quote)));
+  function usePromptText(candidates: Unit[], targets: Unit[], minimum: number) {
+    if (!candidates.length || !targets.length) return;
+    const links = align(candidates, targets);
+    targets.forEach((unit, i) => {
+      const position = links[i];
+      if (position === undefined) return;
+      const match = compare(candidates[position], unit);
+      if (match && match.score >= minimum) result[unit.block] = match.spans;
+    });
+  }
+  usePromptText(quotes, unmatched, MIN_SCORE);
+  usePromptText(
+    prompt,
+    unmatched.filter((unit) => !result[unit.block].length),
+    prompt.length === 1 ? 0.8 : MIN_SCORE,
+  );
+  return result;
 }
 
 const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, pre, tr, blockquote, dt, dd, figcaption";
@@ -128,7 +220,18 @@ export interface TextBlock {
 /** Visible text of `root` grouped by its innermost block element; table cells are tab-separated. */
 export function textBlocks(root: HTMLElement): TextBlock[] {
   const blocks = new Map<Element, TextBlock & { cell: Element | null }>();
+  // A Markdown hard break has no text node. Retain its boundary in the offset map.
+  const breaks = root.querySelectorAll("br");
+  let nextBreak = 0;
   for (const { node } of visibleTextNodes(root)) {
+    let lineBreak = false;
+    while (
+      nextBreak < breaks.length &&
+      breaks[nextBreak].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+    ) {
+      lineBreak = true;
+      nextBreak++;
+    }
     const parent = node.parentElement;
     const found = parent?.closest(BLOCKS);
     const owner = found && root.contains(found) ? found : root;
@@ -136,6 +239,7 @@ export function textBlocks(root: HTMLElement): TextBlock[] {
     let block = blocks.get(owner);
     if (!block) blocks.set(owner, (block = { text: "", nodes: [], cell }));
     else if (cell !== block.cell) block.text += CELL_SEPARATOR;
+    else if (lineBreak) block.text += "\n";
     block.cell = cell;
     block.nodes.push({ node, start: block.text.length, end: block.text.length + node.length });
     block.text += node.data;
@@ -147,14 +251,14 @@ const blockTexts = (element: HTMLElement) => textBlocks(element).map((block) => 
 
 /** Ranges of the words in `target` that revise the earlier messages. */
 export function changedRanges(
-  sources: { previous: HTMLElement[]; prompt: HTMLElement | null },
-  target: HTMLElement,
+  sources: { previous: HTMLElement[]; prompt: HTMLElement[] },
+  target: HTMLElement[],
 ): Range[] {
   const texts: ChangeSources = {
     previous: sources.previous.flatMap(blockTexts),
-    prompt: sources.prompt ? blockTexts(sources.prompt) : [],
+    prompt: sources.prompt.flatMap(blockTexts),
   };
-  const blocks = textBlocks(target);
+  const blocks = target.flatMap(textBlocks);
   const spans = changedBlockSpans(
     blocks.map((block) => block.text.trim()),
     texts,
