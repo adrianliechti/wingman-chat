@@ -15,37 +15,86 @@ import (
 
 // OneDrive can accept concurrent writes that carry the same If-Match ETag, but
 // an exclusive create is atomic. Replicas hold this lease while committing the index.
-const (
-	leaseName = "index.lock"
-	// A replica that died while holding the lease blocks commits this long.
-	leaseTTL = 2 * time.Minute
-)
+const leaseName = "index.lock"
 
-func (p *Provider) acquireLease(ctx context.Context) (func(), error) {
+func (p *Provider) withIndexLease(ctx context.Context, commit func(context.Context) error) error {
+	lease, err := p.acquireLease(ctx)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(p.leaseTTL / 3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stop:
+				return
+			case <-ticker.C:
+				endpoint := p.base + "/me/drive/items/" + url.PathEscape(lease.ID) + "/content"
+				next, err := p.writeLease(ctx, endpoint, "If-Match", lease.ETag)
+				if err != nil || next.ID != lease.ID {
+					// The index PUT may have reached Graph. A definite conflict
+					// would let the caller discard potentially published objects.
+					cancel(errors.New("OneDrive backup: lost index lease during commit"))
+					return
+				}
+				lease = next
+			}
+		}
+	}()
+	err = commit(ctx)
+	close(stop)
+	<-done
+	if cause := context.Cause(ctx); cause != nil {
+		// Leave an interrupted write's lease to expire.
+		return cause
+	}
+	p.releaseLease(ctx, lease)
+	return err
+}
+
+// Bound acquisition and renewal (including retries) so the previous lease
+// still has time left to cancel the index PUT if Graph stops responding.
+func (p *Provider) writeLease(ctx context.Context, endpoint, condition, etag string) (driveItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, p.leaseTTL/4)
+	defer cancel()
+	body, _ := json.Marshal(map[string]string{"owner": newObject()})
+	headers := http.Header{"Content-Type": {"application/json"}, condition: {etag}}
+	res, err := p.request(ctx, "PUT", endpoint, bytes.NewReader(body), headers, true)
+	if err != nil {
+		return driveItem{}, err
+	}
+	defer res.Body.Close()
+	var lease driveItem
+	if err := json.NewDecoder(res.Body).Decode(&lease); err != nil || lease.ID == "" || lease.ETag == "" {
+		return driveItem{}, errors.New("OneDrive backup: invalid index lease response")
+	}
+	return lease, nil
+}
+
+func (p *Provider) acquireLease(ctx context.Context) (driveItem, error) {
 	endpoint, err := p.objectURL(ctx, leaseName)
 	if err != nil {
-		return nil, err
+		return driveItem{}, err
 	}
-	body, _ := json.Marshal(map[string]string{"owner": newObject()})
-	headers := http.Header{"Content-Type": {"application/json"}, "If-None-Match": {"*"}}
 	deadline := time.Now().Add(p.leaseWait)
 	delay := 20 * time.Millisecond
 	for {
-		res, err := p.request(ctx, "PUT", endpoint+":/content?%40microsoft.graph.conflictBehavior=fail", bytes.NewReader(body), headers, true)
+		lease, err := p.writeLease(ctx, endpoint+":/content?%40microsoft.graph.conflictBehavior=fail", "If-None-Match", "*")
 		if err == nil {
-			var lease driveItem
-			err = json.NewDecoder(res.Body).Decode(&lease)
-			res.Body.Close()
-			if err != nil || lease.ID == "" {
-				return nil, errors.New("OneDrive backup: invalid index lease response")
-			}
-			return func() { p.releaseLease(ctx, lease) }, nil
+			return lease, nil
 		}
 		if !statusIs(err, http.StatusConflict) && !statusIs(err, http.StatusPreconditionFailed) {
-			return nil, err
+			return driveItem{}, err
 		}
 		if time.Now().After(deadline) {
-			return nil, store.ErrBackupConflict
+			return driveItem{}, store.ErrBackupConflict
 		}
 		var held driveItem
 		err = p.jsonRequest(ctx, "GET", endpoint, nil, &held)
@@ -53,9 +102,12 @@ func (p *Provider) acquireLease(ctx context.Context) (func(), error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return driveItem{}, err
 		}
-		if !held.Modified.IsZero() && time.Since(held.Modified) > leaseTTL {
+		if held.ID == "" || held.ETag == "" {
+			return driveItem{}, errors.New("OneDrive backup: missing index lease identity or ETag")
+		}
+		if !held.Modified.IsZero() && time.Since(held.Modified) > p.leaseTTL {
 			p.releaseLease(ctx, held)
 			continue
 		}
@@ -63,7 +115,7 @@ func (p *Provider) acquireLease(ctx context.Context) (func(), error) {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, ctx.Err()
+			return driveItem{}, ctx.Err()
 		case <-timer.C:
 		}
 		delay = min(2*delay, 500*time.Millisecond)
