@@ -53,6 +53,9 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ["pyodide"],
+    // Keep example imports like TanStack Query's ./CustomTimeoutProvider
+    // out of dev bundles so import scanners don't request nonexistent files.
+    rolldownOptions: { output: { comments: { jsdoc: false } } },
     // Discover lazy interpreter dependencies before a run starts; otherwise
     // cold runs can invalidate chunks already being loaded by another page.
     include: ["just-bash/browser", "apache-arrow", "buffer", "echarts"],

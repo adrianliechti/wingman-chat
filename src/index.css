@@ -558,18 +558,9 @@ ol.task-list > li:not(.task-list-item) {
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .group:hover .chat-title-scroll {
     width: max-content;
-    animation: chat-title-marquee 1.4s linear 700ms forwards;
-  }
-}
-
-@keyframes chat-title-marquee {
-  from {
-    transform: translateX(0);
-  }
-
-  to {
     /* Container width minus the title's own width gives the scroll distance. */
     transform: translateX(min(0px, calc(100cqw - 100%)));
+    transition: transform 1.4s linear 700ms;
   }
 }
 
