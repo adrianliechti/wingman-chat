@@ -40,8 +40,7 @@ interface WizardState {
 }
 
 export type WizardAction =
-  | { type: "SET_STEP"; step: number }
-  | { type: "SHOW_VALIDATION" }
+  | { type: "SET_STEP"; step: number; showValidation?: boolean }
   | { type: "SET_AGENT_TYPE"; value: "model" | "realtime" }
   | { type: "SET_NAME"; value: string }
   | { type: "SET_INSTRUCTIONS"; value: string }
@@ -76,10 +75,13 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
     case "SET_STEP": {
       const visited = new Set(state.visitedSteps);
       visited.add(action.step);
-      return { ...state, currentStep: action.step, visitedSteps: visited, showValidation: false };
+      return {
+        ...state,
+        currentStep: action.step,
+        visitedSteps: visited,
+        showValidation: action.showValidation ?? false,
+      };
     }
-    case "SHOW_VALIDATION":
-      return { ...state, showValidation: true };
     case "SET_AGENT_TYPE":
       return {
         ...state,
@@ -166,31 +168,24 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
   const isLastStep = state.currentStep === steps.length - 1;
   const currentStepId = steps[state.currentStep]?.id;
 
-  // Type step (or identity step without a voice model) requires a name
-  const canAdvanceFromNameStep = !!state.name.trim();
-  const nameStepId = steps.find((s) => s.id === "type") ? "type" : "identity";
+  const identityStep = steps.findIndex((step) => step.id === "identity");
+  const trimmedName = state.name.trim();
+  const validateName = useCallback(() => {
+    if (trimmedName) return true;
+    dispatch({ type: "SET_STEP", step: identityStep, showValidation: true });
+    return false;
+  }, [identityStep, trimmedName]);
 
-  const handleNext = useCallback(() => {
-    if (currentStepId === nameStepId && !canAdvanceFromNameStep) {
-      dispatch({ type: "SHOW_VALIDATION" });
-      return;
-    }
-    if (state.currentStep < steps.length - 1) {
-      dispatch({ type: "SET_STEP", step: state.currentStep + 1 });
-    }
-  }, [currentStepId, nameStepId, canAdvanceFromNameStep, state.currentStep, steps.length]);
-
-  const handleBack = useCallback(() => {
-    if (state.currentStep > 0) {
-      dispatch({ type: "SET_STEP", step: state.currentStep - 1 });
-    }
-  }, [state.currentStep]);
-
-  const handleStepClick = useCallback((index: number) => {
-    dispatch({ type: "SET_STEP", step: index });
-  }, []);
+  const goToStep = useCallback(
+    (step: number) => {
+      if (step > identityStep && !validateName()) return;
+      dispatch({ type: "SET_STEP", step });
+    },
+    [identityStep, validateName],
+  );
 
   const handleCreate = useCallback(async () => {
+    if (!validateName()) return;
     const s = state;
     setIsCreating(true);
     const options = {
@@ -202,7 +197,7 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
       memory: s.memory || undefined,
     };
     try {
-      const agent = await createAgent(s.name.trim(), options);
+      const agent = await createAgent(trimmedName, options);
 
       // Bind the entire batch to the created agent before closing the wizard.
       void (async () => {
@@ -214,7 +209,7 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
       console.error("Failed to create agent:", error);
     }
     setIsCreating(false);
-  }, [state, createAgent, addFile, onClose]);
+  }, [state, trimmedName, validateName, createAgent, addFile, onClose]);
 
   const handleClose = useCallback(() => {
     dispatch({ type: "RESET" });
@@ -267,21 +262,19 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
                   steps={steps}
                   currentStep={state.currentStep}
                   visitedSteps={state.visitedSteps}
-                  onStepClick={handleStepClick}
+                  onStepClick={goToStep}
                 />
 
                 {/* Step content */}
                 <div className="px-5 py-4 flex-1 overflow-y-auto">
-                  {currentStepId === "type" && (
-                    <TypeStep
-                      agentType={state.agentType}
+                  {currentStepId === "type" && <TypeStep agentType={state.agentType} dispatch={dispatch} />}
+                  {currentStepId === "identity" && (
+                    <IdentityStep
                       name={state.name}
-                      showValidation={state.showValidation}
+                      nameError={state.showValidation && !trimmedName}
+                      instructions={state.instructions}
                       dispatch={dispatch}
                     />
-                  )}
-                  {currentStepId === "identity" && (
-                    <IdentityStep instructions={state.instructions} dispatch={dispatch} />
                   )}
                   {currentStepId === "plugins" && (
                     <PluginsStep selectedPlugins={state.selectedPlugins} dispatch={dispatch} />
@@ -313,8 +306,8 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
                   currentStep={state.currentStep}
                   totalSteps={steps.length}
                   isLastStep={isLastStep}
-                  onBack={handleBack}
-                  onNext={handleNext}
+                  onBack={() => goToStep(state.currentStep - 1)}
+                  onNext={() => goToStep(state.currentStep + 1)}
                   onCreate={handleCreate}
                   onImport={triggerAgentImport}
                   isCreating={isCreating}

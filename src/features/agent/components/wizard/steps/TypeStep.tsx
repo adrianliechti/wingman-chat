@@ -1,12 +1,10 @@
 import { Bot, Check, Mic } from "lucide-react";
-import { type Dispatch, useId } from "react";
+import type { Dispatch } from "react";
 import type { WizardAction } from "../AgentWizard";
 import { StepHeader } from "../StepHeader";
 
 interface TypeStepProps {
   agentType: "model" | "realtime";
-  name: string;
-  showValidation: boolean;
   dispatch: Dispatch<WizardAction>;
 }
 
@@ -25,39 +23,10 @@ const agentTypes = [
   },
 ];
 
-export function TypeStep({ agentType, name, showValidation, dispatch }: TypeStepProps) {
-  const nameInputId = useId();
-  const nameError = showValidation && !name.trim() ? "Name is required" : "";
-
+export function TypeStep({ agentType, dispatch }: TypeStepProps) {
   return (
     <div className="space-y-4">
-      <StepHeader
-        title="Create a new agent"
-        description="Give your agent a name and choose how it will interact. AI Model agents support skills, tools, and knowledge. Real-time Voice agents use low-latency voice conversation."
-      />
-
-      {/* Name */}
-      <div>
-        <label
-          htmlFor={nameInputId}
-          className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5"
-        >
-          Name <span className="text-red-400">*</span>
-        </label>
-        <input
-          id={nameInputId}
-          type="text"
-          value={name}
-          onChange={(e) => dispatch({ type: "SET_NAME", value: e.target.value })}
-          placeholder="My Agent"
-          className={`w-full px-3 py-2.5 text-sm rounded-lg bg-white dark:bg-neutral-800/60 border ${
-            nameError
-              ? "border-red-400/70 dark:border-red-500/70 focus:ring-red-500/40"
-              : "border-neutral-200 dark:border-neutral-700/70 focus:ring-neutral-400/40 dark:focus:ring-neutral-500/40"
-          } focus:outline-none focus:ring-2 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 transition-colors`}
-        />
-        {nameError && <p className="mt-1 text-xs text-red-500">{nameError}</p>}
-      </div>
+      <StepHeader title="Create a new agent" description="Choose how your agent will interact with you." />
 
       {/* Type */}
       <div>
