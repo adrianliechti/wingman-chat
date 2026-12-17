@@ -388,7 +388,7 @@ export function useChatRun({
     clearElicitation();
   }, [threadId, clearElicitation]);
 
-  const interruptState = useMemo<ChatInterruptState>(
+  const interruptState = useMemo(
     () => ({
       interrupts: ai.interrupts,
       interruptErrors: ai.interruptErrors,

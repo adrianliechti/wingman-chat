@@ -66,7 +66,7 @@ export interface ChatContextType {
   ) => Promise<void>;
   retryMessage: () => Promise<void>;
   queuedSends: readonly QueuedMessage[];
-  interruptState: ChatInterruptState | null;
+  interruptState: Pick<ChatInterruptState, "interrupts" | "interruptErrors" | "resuming"> | null;
   removeQueuedMessage: (id: string) => void;
   setVoiceToolCall: (toolName: string | null, callId?: string) => void;
 

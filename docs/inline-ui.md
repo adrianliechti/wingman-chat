@@ -1,6 +1,6 @@
 # Inline UI
 
-Inline UI embeds native interactive surfaces in assistant replies. Its wire contract is **A2UI v1.0 candidate**, pinned to `@a2ui/web_core@0.17.0`. AG-UI remains the agent event transport; A2UI owns UI messages, catalogs, bindings, data models and actions.
+Inline UI embeds native interactive surfaces in assistant replies. Its wire contract is **A2UI v1.0 candidate**, pinned to `@a2ui/web_core@0.18.0`. AG-UI remains the agent event transport; A2UI owns UI messages, catalogs, bindings, data models and actions.
 
 The Basic Catalog supplies 18 standard components. Wingman's versioned catalog supplies 24 extensions, including Chart, Table, Metric, Grid, Svg, Timeline, Form and richer controls. These use A2UI component naming and value bindings. Chart/table payloads are Wingman catalog contracts; A2UI does not standardize their data format.
 
