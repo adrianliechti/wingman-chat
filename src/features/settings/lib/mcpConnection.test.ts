@@ -76,12 +76,20 @@ afterEach(async () => {
 describe("MCP discovery and call ownership with the real SDK", () => {
   it.each([
     { scenario: "expired session", sessionId: "stale-session" },
+    { scenario: "expired read-only search session", sessionId: "stale-session", retry: "unchanged" },
+    { scenario: "a changed app resource after reconnect", sessionId: "stale-session", retry: "changed UI" },
+    { scenario: "a colliding tool name after reconnect", sessionId: "stale-session", retry: "name collision" },
     { scenario: "expired session during tool-list refresh", sessionId: "stale-session", refresh: true },
     { scenario: "404 without a session", sessionId: undefined },
     { scenario: "missing endpoint on reconnect", sessionId: "stale-session", reconnectFailure: "handshake" },
     { scenario: "failed tool discovery on reconnect", sessionId: "stale-session", reconnectFailure: "discovery" },
     { scenario: "slow failing reconnect", sessionId: "stale-session", reconnectFailure: "delayed" },
-  ])("handles $scenario without replaying the failed request", async ({ sessionId, reconnectFailure, refresh }) => {
+  ])("handles $scenario", async ({ sessionId, reconnectFailure, refresh, retry }) => {
+    const readOnly = { readOnlyHint: true };
+    const searchName = retry === "name collision" ? mcpToolName("test", "other") : "search";
+    const initialUi =
+      retry === "changed UI" ? { resourceUri: "ui://previous", defaultDisplayMode: "inline" } : undefined;
+    if (retry) list.mockResolvedValue({ tools: [{ ...tool(searchName, initialUi), annotations: readOnly }] });
     const create = transportFactory.create!;
     let initialTransport!: Transport;
     const notFound = (text: string) =>
@@ -116,6 +124,45 @@ describe("MCP discovery and call ownership with the real SDK", () => {
     const previousTool = provider.tools[0];
     if (reconnectFailure === "discovery") list.mockRejectedValueOnce(new Error("tool discovery failed"));
     Object.defineProperty(initialTransport, "sessionId", { value: sessionId });
+    if (retry === "name collision") {
+      list.mockResolvedValue({
+        tools: [tool(searchName), { ...tool("other"), annotations: readOnly }],
+      });
+
+      await expect(previousTool.execute!({ query: "example" })).rejects.toThrow("session not found");
+      expect(servers).toHaveLength(2);
+      expect(call).not.toHaveBeenCalled();
+      return;
+    }
+    if (retry) {
+      const emitCustomEvent = vi.fn();
+      const resource = { uri: "ui://current", mimeType: "text/html;profile=mcp-app", text: "<p>Current</p>" };
+      if (retry === "changed UI") {
+        list.mockResolvedValue({
+          tools: [
+            {
+              ...tool(searchName, { resourceUri: resource.uri, defaultDisplayMode: "fullscreen" }),
+              annotations: readOnly,
+            },
+          ],
+        });
+        read.mockResolvedValue({ contents: [resource] });
+      }
+
+      await expect(
+        previousTool.execute!({ query: "example" }, { context: undefined, emitCustomEvent }),
+      ).resolves.toEqual([{ type: "text", content: "done" }]);
+      expect(servers).toHaveLength(2);
+      expect(call).toHaveBeenCalledExactlyOnceWith(searchName);
+      if (retry === "changed UI") {
+        expect(read).toHaveBeenCalledExactlyOnceWith({ uri: resource.uri });
+        expect(emitCustomEvent).toHaveBeenCalledExactlyOnceWith(
+          "ui-resource",
+          expect.objectContaining({ resource, meta: expect.objectContaining({ appDisplayMode: "fullscreen" }) }),
+        );
+      }
+      return;
+    }
     if (reconnectFailure === "delayed") {
       const discovery = deferred<void>();
       list.mockImplementationOnce(async () => {

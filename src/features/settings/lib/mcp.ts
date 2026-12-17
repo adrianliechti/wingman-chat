@@ -80,6 +80,7 @@ export class MCPClient implements ToolProvider {
   private connectionVersion = 0;
   private connectionAbort?: AbortController;
   private connecting?: Promise<void>;
+  private readonly rejectedToolPosts = new WeakMap<Error, Promise<NativeMCPClient | undefined>>();
   private readonly authProvider: BrowserOAuthClientProvider;
   private readonly activeToolCalls = new Set<ActiveToolCall>();
   private readonly elicitations = new Map<string, ActiveToolCall>();
@@ -166,6 +167,7 @@ export class MCPClient implements ToolProvider {
     });
     this.pendingTransport = transport;
     const definitions = new Map<string, MCPTool>();
+    let recovery: Promise<NativeMCPClient | undefined> | undefined;
     let client: NativeMCPClient;
     try {
       client = await createBrowserMcpClient({
@@ -201,12 +203,14 @@ export class MCPClient implements ToolProvider {
               this.onDisconnected?.();
             }
           },
-          sessionLost: () => {
+          sessionLost: (error, method) => {
             const activeClient = this.client;
             if (this.connectionVersion !== version || !activeClient || this.connecting) return;
-            setTimeout(() => {
-              if (this.connectionVersion === version) void this.recoverSession(activeClient).catch(() => {});
-            }, 0);
+            recovery ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() =>
+              this.recoverSession(activeClient),
+            );
+            void recovery.catch(() => {});
+            if (method === "tools/call") this.rejectedToolPosts.set(error, recovery);
           },
         }),
         clientOptions: {
@@ -331,13 +335,14 @@ export class MCPClient implements ToolProvider {
     for (const listener of this.appListeners) listener(kind);
   }
 
-  private async recoverSession(client: NativeMCPClient): Promise<void> {
+  private async recoverSession(client: NativeMCPClient): Promise<NativeMCPClient | undefined> {
     if (this.client !== client) return;
     const closing = this.disconnect();
     const version = this.connectionVersion;
     await closing;
     if (this.connectionVersion !== version) return;
     await this.startConnection(true);
+    return this.connectionVersion === version + 1 ? (this.client ?? undefined) : undefined;
   }
 
   private loadTools(client: NativeMCPClient | undefined, definitions: Map<string, MCPTool>): Promise<void> {
@@ -388,12 +393,6 @@ export class MCPClient implements ToolProvider {
     return discovery.promise;
   }
   private toTool(tool: MCPTool, client: NativeMCPClient, inputSchema: Tool["inputSchema"]): Tool {
-    let resourceUri: string | undefined;
-    try {
-      resourceUri = getToolUiResourceUri(tool);
-    } catch (error) {
-      console.warn(`Skipping invalid MCP UI resource URI for ${tool.name}:`, error);
-    }
     const presentation = this.id === "internet" ? internetToolPresentation(tool.name) : {};
     const title =
       presentation.title ??
@@ -402,7 +401,30 @@ export class MCPClient implements ToolProvider {
       getToolDisplayName(tool.name);
     const invoke = async (args: Record<string, unknown>, context?: ToolContext) => {
       annotateMcpSpan(this.url, this.id, tool.name, context);
-      const result = await this.callTool(client, { name: tool.name, arguments: args }, context);
+      const params = { name: tool.name, arguments: args };
+      let resultClient = client;
+      let resultTool = tool;
+      let result: CallToolResult;
+      try {
+        result = await this.callTool(client, params, context);
+      } catch (error) {
+        const recovery = error instanceof Error && this.rejectedToolPosts.get(error);
+        if (!recovery || tool.annotations?.readOnlyHint !== true) throw error;
+        const next = context?.signal ? await withAbort(context.signal, () => recovery) : await recovery;
+        context?.signal?.throwIfAborted();
+        const definition = this.toolDefinitions.get(tool.name);
+        if (
+          !next ||
+          next !== this.client ||
+          definition?.name !== tool.name ||
+          definition.annotations?.readOnlyHint !== true ||
+          isToolVisibilityAppOnly(definition)
+        )
+          throw error;
+        resultClient = next;
+        resultTool = definition;
+        result = await this.callTool(next, params, context);
+      }
       context?.signal?.throwIfAborted();
       if (result.isError) {
         context?.setError?.({
@@ -412,7 +434,7 @@ export class MCPClient implements ToolProvider {
             `MCP tool "${tool.name}" returned an error`,
         });
       }
-      return result;
+      return { result, resultClient, resultTool };
     };
     return {
       name: mcpToolName(this.id, tool.name),
@@ -427,7 +449,7 @@ export class MCPClient implements ToolProvider {
       script: {
         outputSchema: tool.outputSchema,
         execute: async (args, context) => {
-          const result = await invoke(args, context);
+          const { result } = await invoke(args, context);
           if (result.structuredContent !== undefined) return result.structuredContent;
           const text = result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
           if (text.trimStart().startsWith("{")) {
@@ -442,38 +464,42 @@ export class MCPClient implements ToolProvider {
       },
       execute: async (args, execution) => {
         const context = execution?.context;
-        const result = await invoke(args, context);
-        if (resourceUri) {
-          const ui = tool._meta?.ui as { defaultDisplayMode?: string } | undefined;
-          if (execution?.emitCustomEvent) {
-            try {
-              const read = await readResource(client, resourceUri, context?.signal);
-              context?.signal?.throwIfAborted();
-              if (this.client !== client) throw new Error("MCP connection changed while reading app");
-              const resource = findUiResource(resourceUri, read.contents);
-              if (!resource) throw new Error(`Invalid UI resource for ${tool.name}`);
-              execution.emitCustomEvent("ui-resource", {
-                resource: {
-                  uri: resourceUri,
-                  mimeType: RESOURCE_MIME_TYPE,
-                  ...("text" in resource ? { text: resource.text } : "blob" in resource ? { blob: resource.blob } : {}),
-                },
-                toolCallId: execution.toolCallId,
-                serverId: this.id,
-                toolName: tool.name,
-                meta: {
-                  ...resource._meta,
-                  mcpResult: result,
-                  ...(ui?.defaultDisplayMode ? { appDisplayMode: ui.defaultDisplayMode } : {}),
-                },
-              });
-            } catch (error) {
-              context?.signal?.throwIfAborted();
-              console.warn(`Failed to read MCP app resource ${resourceUri}:`, error);
-            }
+        const { result, resultClient, resultTool } = await invoke(args, context);
+        let resourceUri: string | undefined;
+        try {
+          resourceUri = getToolUiResourceUri(resultTool);
+        } catch (error) {
+          console.warn(`Skipping invalid MCP UI resource URI for ${tool.name}:`, error);
+        }
+        if (resourceUri && execution?.emitCustomEvent) {
+          const ui = resultTool._meta?.ui as { defaultDisplayMode?: string } | undefined;
+          try {
+            const read = await readResource(resultClient, resourceUri, context?.signal);
+            context?.signal?.throwIfAborted();
+            if (this.client !== resultClient) throw new Error("MCP connection changed while reading app");
+            const resource = findUiResource(resourceUri, read.contents);
+            if (!resource) throw new Error(`Invalid UI resource for ${tool.name}`);
+            execution.emitCustomEvent("ui-resource", {
+              resource: {
+                uri: resourceUri,
+                mimeType: RESOURCE_MIME_TYPE,
+                ...("text" in resource ? { text: resource.text } : "blob" in resource ? { blob: resource.blob } : {}),
+              },
+              toolCallId: execution.toolCallId,
+              serverId: this.id,
+              toolName: tool.name,
+              meta: {
+                ...resource._meta,
+                mcpResult: result,
+                ...(ui?.defaultDisplayMode ? { appDisplayMode: ui.defaultDisplayMode } : {}),
+              },
+            });
+          } catch (error) {
+            context?.signal?.throwIfAborted();
+            console.warn(`Failed to read MCP app resource ${resourceUri}:`, error);
           }
         }
-        return processContent(result.content, client, context?.signal);
+        return processContent(result.content, resultClient, context?.signal);
       },
     };
   }
