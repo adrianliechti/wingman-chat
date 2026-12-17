@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -28,7 +27,15 @@ func (p *Provider) ListFilesWithDeleted(ctx context.Context) ([]store.FileMeta, 
 	if err != nil {
 		return nil, nil, err
 	}
-	deleted := slices.Sorted(maps.Keys(state.DeletedFiles))
+	// An idle backup may not have had a save to prune expired deletions.
+	cutoff := time.Now().Add(-deletedFileRetention)
+	deleted := make([]string, 0, len(state.DeletedFiles))
+	for id, at := range state.DeletedFiles {
+		if state.retainedDeletion(id, at, cutoff) {
+			deleted = append(deleted, id)
+		}
+	}
+	slices.Sort(deleted)
 	return listFiles(state), deleted, nil
 }
 

@@ -53,6 +53,12 @@ const deletedFileRetention = 90 * 24 * time.Hour
 
 func deletionTime() string { return time.Now().UTC().Format(time.RFC3339) }
 
+func (state *index) retainedDeletion(id, at string, cutoff time.Time) bool {
+	_, live := state.Files[id]
+	deleted, err := time.Parse(time.RFC3339, at)
+	return !live && err == nil && deleted.After(cutoff)
+}
+
 const (
 	maxIndexBytes        = 64 << 20
 	indexLoadConcurrency = 4
@@ -229,11 +235,12 @@ func (p *Provider) commit(ctx context.Context, state *index, control driveItem) 
 	}
 	s, _ := sessionFrom(ctx)
 	defer p.lockCommits(s.drive)()
-	release, err := p.acquireLease(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
+	return p.withIndexLease(ctx, func(ctx context.Context) error {
+		return p.putIndex(ctx, endpoint, data, headers, state)
+	})
+}
+
+func (p *Provider) putIndex(ctx context.Context, endpoint string, data []byte, headers http.Header, state *index) error {
 	res, err := p.request(ctx, "PUT", endpoint, bytes.NewReader(data), headers, true)
 	if err != nil {
 		if statusIs(err, http.StatusPreconditionFailed) || statusIs(err, http.StatusConflict) || statusIs(err, http.StatusNotFound) {
@@ -249,6 +256,7 @@ func (p *Provider) commit(ctx context.Context, state *index, control driveItem) 
 	if updated.ID == "" || updated.ETag == "" {
 		return errors.New("OneDrive backup: invalid index commit response")
 	}
+	s, _ := sessionFrom(ctx)
 	p.cache.storeIndex(s.drive, updated, cloneIndex(state), len(data))
 	s.control = updated
 	return nil
@@ -295,8 +303,7 @@ func (p *Provider) save(ctx context.Context, desired *index) error {
 		}
 		cutoff := time.Now().Add(-deletedFileRetention)
 		for id, at := range merged.DeletedFiles {
-			deleted, err := time.Parse(time.RFC3339, at)
-			if _, exists := merged.Files[id]; exists || err != nil || deleted.Before(cutoff) {
+			if !merged.retainedDeletion(id, at, cutoff) {
 				delete(merged.DeletedFiles, id)
 			}
 		}

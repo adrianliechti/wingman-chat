@@ -198,6 +198,9 @@ func (g *Graph) RoundTrip(r *http.Request) (*http.Response, error) {
 					status = 409
 				} else {
 					files[name], _ = io.ReadAll(r.Body)
+					if g.Modified != nil {
+						g.Modified[key] = time.Now()
+					}
 					g.NextRevision++
 					g.Revisions[key] = g.NextRevision
 					item()

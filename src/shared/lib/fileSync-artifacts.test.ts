@@ -326,6 +326,36 @@ it("repairs a backup file lost without a recorded deletion with a conditional up
   expect(await readText(path)).toBe("local work");
 });
 
+it("reports failed deletion checks until a full sync can verify the file", async () => {
+  const key = await generateStoreKey();
+  const path = "agents/one/document.txt";
+  const id = await idFor(path);
+  memory.put(path, "local work");
+  const { lastModified } = (await readFileMetadataFor(path))!;
+  await writeJson("_sync/files.json", {
+    userId: "alice",
+    entries: { [path]: { id, mtime: lastModified, etag: "previous" } },
+  });
+  recordDeletions(id);
+  vi.mocked(api.listFileStates).mockRejectedValueOnce(new Error("network unavailable"));
+  sync = await FileSync.create({ userId: "alice", accountId: "alice", dek: key });
+  let activity!: FileSyncActivity;
+  sync.subscribeActivity((value) => (activity = value));
+
+  await expect(sync.fullSync()).rejects.toThrow("verify");
+  await sync.flushDirty();
+  expect(activity.lastError).toContain("verify");
+  expect(activity.lastSyncAt).toBeNull();
+  expect(activity.localOnly).toEqual([expect.stringContaining(path)]);
+  expect(await readText(path)).toBe("local work");
+  expect(api.putFile).not.toHaveBeenCalled();
+
+  await sync.fullSync();
+  expect(await readText(path)).toBeUndefined();
+  expect(activity).toMatchObject({ lastError: null, localOnly: [] });
+  expect(activity.lastSyncAt).not.toBeNull();
+});
+
 it("keeps an unconfirmed file and backs up other work while the server does not record deletions", async () => {
   const key = await generateStoreKey();
   const path = "agents/one/document.txt";

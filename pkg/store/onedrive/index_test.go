@@ -76,7 +76,7 @@ func TestIndexLeaseExpiresAndBlocksWhileHeld(t *testing.T) {
 	if _, err := p.PutObject(testSession(), store.FileObject, "second-1234", strings.NewReader("x"), "*"); !errors.Is(err, store.ErrBackupConflict) {
 		t.Fatalf("commit while another replica holds the lease: %v", err)
 	}
-	hold(time.Now().Add(-leaseTTL - time.Minute))
+	hold(time.Now().Add(-p.leaseTTL - time.Minute))
 	if _, err := p.PutObject(testSession(), store.FileObject, "second-1234", strings.NewReader("x"), "*"); err != nil {
 		t.Fatalf("expired lease still blocks: %v", err)
 	}
@@ -84,6 +84,61 @@ func TestIndexLeaseExpiresAndBlocksWhileHeld(t *testing.T) {
 	defer graph.Mu.Unlock()
 	if _, ok := graph.Folders["backup"][leaseName]; ok {
 		t.Fatal("lease not released after the commit")
+	}
+}
+
+func TestIndexLeaseRenewedUntilCommitFinishes(t *testing.T) {
+	p, graph := newTestProvider(t)
+	peer := New()
+	peer.client = p.client
+	p.leaseTTL = 300 * time.Millisecond
+	peer.leaseTTL, peer.leaseWait = p.leaseTTL, 50*time.Millisecond
+	graph.Modified = map[string]time.Time{}
+	err := p.withIndexLease(testSession(), func(ctx context.Context) error {
+		time.Sleep(p.leaseTTL + 20*time.Millisecond)
+		if _, err := peer.acquireLease(testSession()); !errors.Is(err, store.ErrBackupConflict) {
+			t.Fatalf("another replica could take a live lease: %v", err)
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph.Mu.Lock()
+	defer graph.Mu.Unlock()
+	if _, exists := graph.Folders["backup"][leaseName]; exists {
+		t.Fatal("renewed lease not released with its latest ETag")
+	}
+}
+
+func TestLostIndexLeaseCancelsWriteAndPreservesObjects(t *testing.T) {
+	p, graph := newTestProvider(t)
+	p.leaseTTL = 300 * time.Millisecond
+	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "PUT" && strings.Contains(r.URL.Path, indexName) {
+			// Another owner replaced the lease after the index PUT started.
+			graph.Mu.Lock()
+			graph.Folders["backup"][leaseName] = []byte("new owner")
+			graph.Revisions["backup!"+leaseName]++
+			graph.Mu.Unlock()
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		return graph.RoundTrip(r)
+	})}
+	ctx, cancel := context.WithTimeout(testSession(), 3*time.Second)
+	defer cancel()
+	_, err := p.PutObject(ctx, store.FileObject, "file-12345", strings.NewReader("x"), "*")
+	if err == nil || definiteConflict(err) || ctx.Err() != nil {
+		t.Fatalf("expected an uncertain commit cancelled by lease loss, got %v", err)
+	}
+	if dataObjects(graph) != 1 {
+		t.Fatal("discarded data from an uncertain commit")
+	}
+	graph.Mu.Lock()
+	defer graph.Mu.Unlock()
+	if string(graph.Folders["backup"][leaseName]) != "new owner" {
+		t.Fatal("modified the replacement lease")
 	}
 }
 
