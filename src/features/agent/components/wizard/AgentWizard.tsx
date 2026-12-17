@@ -1,11 +1,10 @@
 import { Dialog, Transition } from "@headlessui/react";
-import { Bot, ClipboardCheck, Folder, LayoutGrid, Puzzle, Wrench, X, Zap } from "lucide-react";
+import { Bot, ClipboardCheck, Folder, Puzzle, Wrench, X, Zap } from "lucide-react";
 import { Fragment, useCallback, useMemo, useReducer, useState } from "react";
 import { useAgents } from "@/features/agent/hooks/useAgents";
 import { usePlugins } from "@/features/plugins/hooks/usePlugins";
 import { triggerAgentImport } from "@/features/settings/lib/agentImportExport";
 import { getConfig } from "@/shared/config";
-import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
 import { notify } from "@/shared/lib/notify";
 import { IdentityStep } from "./steps/IdentityStep";
 import { KnowledgeStep } from "./steps/KnowledgeStep";
@@ -13,7 +12,6 @@ import { PluginsStep } from "./steps/PluginsStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { SkillsStep } from "./steps/SkillsStep";
 import { ToolsStep } from "./steps/ToolsStep";
-import { TypeStep } from "./steps/TypeStep";
 import { WizardNavFooter } from "./WizardNavFooter";
 import { type StepDef, WizardStepIndicator } from "./WizardStepIndicator";
 
@@ -23,8 +21,6 @@ interface WizardState {
   currentStep: number;
   visitedSteps: Set<number>;
   showValidation: boolean;
-
-  agentType: "model" | "realtime";
 
   name: string;
   instructions: string;
@@ -41,7 +37,6 @@ interface WizardState {
 
 export type WizardAction =
   | { type: "SET_STEP"; step: number; showValidation?: boolean }
-  | { type: "SET_AGENT_TYPE"; value: "model" | "realtime" }
   | { type: "SET_NAME"; value: string }
   | { type: "SET_INSTRUCTIONS"; value: string }
   | { type: "TOGGLE_SKILL"; name: string }
@@ -58,7 +53,6 @@ function initialState(): WizardState {
     currentStep: 0,
     visitedSteps: new Set([0]),
     showValidation: false,
-    agentType: "model",
     name: "",
     instructions: "",
     selectedSkills: [],
@@ -82,15 +76,6 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
         showValidation: action.showValidation ?? false,
       };
     }
-    case "SET_AGENT_TYPE":
-      return {
-        ...state,
-        agentType: action.value,
-        model: action.value === "realtime" ? "realtime" : "",
-        currentStep: 0,
-        visitedSteps: new Set([0]),
-        showValidation: false,
-      };
     case "SET_NAME":
       return { ...state, name: action.value };
     case "SET_INSTRUCTIONS":
@@ -130,14 +115,8 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
 
 // ── Steps config ──
 
-function getSteps(hasPlugins: boolean, hasVoice: boolean): StepDef[] {
-  const steps: StepDef[] = [];
-
-  if (hasVoice) {
-    steps.push({ id: "type", label: "Type", icon: LayoutGrid });
-  }
-
-  steps.push({ id: "identity", label: "Identity", icon: Bot });
+function getSteps(hasPlugins: boolean): StepDef[] {
+  const steps: StepDef[] = [{ id: "identity", label: "Identity", icon: Bot }];
   if (hasPlugins) {
     steps.push({ id: "plugins", label: "Plugins", icon: Puzzle });
   }
@@ -163,25 +142,23 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
 
   // Keep the step reachable when a hub is configured so the first plugin can be installed here
   const hasPlugins = plugins.length > 0 || Boolean(getConfig().plugins?.url);
-  const hasVoice = !!useModelFeatures().voice;
-  const steps = useMemo(() => getSteps(hasPlugins, hasVoice), [hasPlugins, hasVoice]);
+  const steps = useMemo(() => getSteps(hasPlugins), [hasPlugins]);
   const isLastStep = state.currentStep === steps.length - 1;
   const currentStepId = steps[state.currentStep]?.id;
 
-  const identityStep = steps.findIndex((step) => step.id === "identity");
   const trimmedName = state.name.trim();
   const validateName = useCallback(() => {
     if (trimmedName) return true;
-    dispatch({ type: "SET_STEP", step: identityStep, showValidation: true });
+    dispatch({ type: "SET_STEP", step: 0, showValidation: true });
     return false;
-  }, [identityStep, trimmedName]);
+  }, [trimmedName]);
 
   const goToStep = useCallback(
     (step: number) => {
-      if (step > identityStep && !validateName()) return;
+      if (step > 0 && !validateName()) return;
       dispatch({ type: "SET_STEP", step });
     },
-    [identityStep, validateName],
+    [validateName],
   );
 
   const handleCreate = useCallback(async () => {
@@ -267,7 +244,6 @@ export function AgentWizard({ isOpen, onClose }: AgentWizardProps) {
 
                 {/* Step content */}
                 <div className="px-5 py-4 flex-1 overflow-y-auto">
-                  {currentStepId === "type" && <TypeStep agentType={state.agentType} dispatch={dispatch} />}
                   {currentStepId === "identity" && (
                     <IdentityStep
                       name={state.name}
