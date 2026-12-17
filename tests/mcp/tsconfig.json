@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.mcp.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../../src/**/*.d.ts"]
+}
