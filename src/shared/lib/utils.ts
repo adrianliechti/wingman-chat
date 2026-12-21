@@ -80,6 +80,16 @@ export function decodeDataURL(dataURL: string): Blob {
   return new Blob([decodeBase64(base64)], { type: mimeType });
 }
 
+// Camera photos (JPEG, and HEIC/HEIF from iPhones), re-encoded as JPEG.
+const PHOTO_TYPES = /^image\/(?:jpeg|jpg|pjpeg|heic|heif|heic-sequence|heif-sequence)$/i;
+
+/**
+ * Downscale an image to fit `maxWidth` × `maxHeight` and encode it as JPEG or
+ * PNG, the two types every image model accepts: MAI Image rejects the rest,
+ * and GPT Image takes only WebP besides. Photos become JPEG; other types
+ * become PNG so transparency survives. The source's own type is never used:
+ * Safari's canvas returns null for HEIC and AVIF, and keeps GIF and TIFF.
+ */
 export async function resizeImageBlob(blob: Blob, maxWidth: number, maxHeight: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -112,10 +122,13 @@ export async function resizeImageBlob(blob: Blob, maxWidth: number, maxHeight: n
         return;
       }
 
+      const outputType = PHOTO_TYPES.test(blob.type) ? "image/jpeg" : "image/png";
+      if (outputType === "image/jpeg") {
+        // JPEG has no alpha: a rare transparent HEIC gets white, not black.
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, newWidth, newHeight);
+      }
       ctx.drawImage(img, 0, 0, newWidth, newHeight);
-
-      // Use blob's type if it's a valid image MIME, otherwise default to PNG
-      const outputType = blob.type?.startsWith("image/") ? blob.type : "image/png";
 
       canvas.toBlob(
         (resizedBlob) => {
@@ -135,6 +148,36 @@ export async function resizeImageBlob(blob: Blob, maxWidth: number, maxHeight: n
       reject(new Error("Failed to load image"));
     };
   });
+}
+
+/**
+ * `blob` itself when it is JPEG or PNG; otherwise a JPEG or PNG copy at most
+ * `maxEdge` on its longest side (see resizeImageBlob). An image this browser
+ * cannot decode, such as HEIC outside Safari, is returned unchanged.
+ */
+export async function portableImageBlob(blob: Blob, maxEdge = 4096): Promise<Blob> {
+  const type = blob.type.toLowerCase();
+  if (type === "image/jpeg" || type === "image/png") return blob;
+  return resizeImageBlob(blob, maxEdge, maxEdge).catch(() => blob);
+}
+
+const HEIC_TYPES = new Set(["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"]);
+
+/**
+ * An iPhone photo (HEIC or HEIF, as `type` says) as a JPEG of at most
+ * `maxEdge` px, renamed to .jpg: no model reads HEIC, and Safari's canvas
+ * fails beyond about 16.7 megapixels. Any other file, or a HEIC photo this
+ * browser cannot decode (everywhere but Safari), is returned unchanged.
+ */
+export async function heicToJpeg(file: File, type: string, maxEdge = 4096): Promise<File> {
+  if (!HEIC_TYPES.has(type.toLowerCase())) return file;
+  try {
+    const jpeg = await resizeImageBlob(new Blob([file], { type: "image/heic" }), maxEdge, maxEdge);
+    const name = `${file.name.replace(/\.(?:heic|heif|hif)$/i, "") || "photo"}.jpg`;
+    return new File([jpeg], name, { type: jpeg.type, lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
 }
 
 export function getFileName(path: string): string {

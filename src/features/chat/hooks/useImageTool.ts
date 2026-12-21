@@ -9,7 +9,7 @@ import type { ImageRenderOptions } from "@/shared/lib/client";
 import { isDataUrl } from "@/shared/lib/fileContent";
 import { isTextContentType } from "@/shared/lib/fileTypes";
 import { useModelFeatures } from "@/shared/hooks/useModelFeatures";
-import { readAsDataURL } from "@/shared/lib/utils";
+import { portableImageBlob, readAsDataURL } from "@/shared/lib/utils";
 import { artifactDelta } from "@/shared/types/artifact";
 import type { ContentPart } from "@tanstack/ai";
 import { mediaDataUrl, mediaFromDataUrl } from "@/shared/lib/messages";
@@ -208,15 +208,16 @@ function createImageTool({ client, renderer: caps, elicitation, fs }: ImageToolO
       try {
         // Reference images to edit or build on: explicit artifact paths, plus
         // any image attached to the current message. None → text-to-image.
+        // Each goes as JPEG or PNG, since several models reject HEIC or WebP.
         const references: Blob[] = [];
         for (const path of paths) {
           const file = activeFs ? await activeFs.getFile(path) : undefined;
           if (!file || !isDataUrl(file.content)) return errorResult(`No image artifact found at ${path}.`, context);
-          references.push(await blobFromDataUrl(file.content));
+          references.push(await portableImageBlob(await blobFromDataUrl(file.content)));
         }
         for (const part of format ? [] : (context?.content?.() ?? [])) {
           const dataUrl = part.type === "image" ? mediaDataUrl(part) : undefined;
-          if (dataUrl) references.push(await blobFromDataUrl(dataUrl));
+          if (dataUrl) references.push(await portableImageBlob(await blobFromDataUrl(dataUrl)));
         }
 
         const options: ImageRenderOptions = {};

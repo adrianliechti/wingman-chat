@@ -43,6 +43,7 @@ export default defineConfig({
         "mobile-views.spec.ts",
         "mcp-lifecycle.spec.ts",
         "canvas-renderer.spec.ts",
+        "canvas-media.spec.ts",
         "install-icons.spec.ts",
       ],
       use: { ...devices["Desktop Safari"] },
