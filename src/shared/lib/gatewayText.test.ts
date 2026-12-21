@@ -250,6 +250,7 @@ it.each([
     "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.",
   ],
   ["invalid_request_error", "messages.7: The final block in an assistant message cannot be `thinking`."],
+  ["invalid_request_error", "messages.3.content.0: The block is bound to a different conversation."],
 ])("retries rejected reasoning (%s) once and clears it from saved history", async (code, message) => {
   fetchMock
     .mockResolvedValueOnce(

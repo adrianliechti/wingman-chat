@@ -87,6 +87,9 @@ const MODEL_PROFILES: ModelProfile[] = [
   [/\bgpt-oss\b|\bo[13](?:-mini)?(?=$|[/:]|-\d{4})|\bo4-mini\b/, ["low", "medium", "high"]],
 
   [/\b(?:fable|mythos)-5(?:\.[12])?(?=$|[-/:])/, ["low", "medium", "high", "xhigh", "max"], "high", 128_000],
+  // Opus and Sonnet 5.6 always think (Sonnet 5.6 rejects between_tools) and
+  // both default to medium.
+  [/\b(?:opus|sonnet)-5\.6(?=$|[-/:])/, ["low", "medium", "high", "xhigh", "max"], "medium", 128_000],
   // Unlike Opus 5, Opus 5.5 documents medium as its default effort.
   [/\bopus-5\.5(?=$|[-/:])/, ["low", "medium", "high", "xhigh", "max"], "medium", 128_000],
   // Sonnet 5.5 can turn off up-front thinking (between_tools), unlike Opus 5.5.
@@ -100,6 +103,8 @@ const MODEL_PROFILES: ModelProfile[] = [
   [/\b(?:sonnet-4(?:\.[05])?|haiku-4\.5)(?=$|[-/:])/, undefined, undefined, 64_000],
   [/\bopus-4\.1(?=$|[-/:])/, undefined, undefined, 32_000],
 
+  // Helium (listed as gemini-helium and gemini-4-helium) adds minimal, its near-off level.
+  [/\bgemini-(?:4-)?helium(?=$|[/:]|-\d{4})/, ["minimal", "low", "medium", "high", "xhigh"], "high", 65_536],
   [/\bgemini-?4-(?:hydrogen|neon)(?=$|[/:]|-\d{4})/, ["low", "medium", "high", "xhigh"], "high", 65_536],
   [/\bgemini-?4-(?:carbon|argon)(?=$|[/:]|-\d{4})/, ["low", "medium", "high"], "medium", 65_536],
   [/\bgemini-?3\.[78]-flash\b/, ["low", "medium", "high"], "medium", 65_536],
@@ -307,14 +312,18 @@ export function rendererCapabilities(id: string): RendererCapabilities {
   }
 
   // ── Google Gemini image ("nano-banana") ── no quality tiers; the size lever is
-  // a 1K/2K/4K output resolution instead.
+  // a 1K/2K/4K output resolution instead. Nano Banana 3 adds 8K, transparent
+  // output and layered SVG.
+  const nanoBanana3 = /nano-?banana-3(?=$|[/:-])/.test(lowerId);
   if (/gemini.*image|nano-?banana/.test(lowerId)) {
-    const extendedAspects = /nano-?banana-2[.-]1|gemini-?3[.-]1-flash-(?:lite-)?image/.test(lowerId);
-    const resolutions: ImageResolution[] = /gemini-?3[.-]1-flash-image/.test(lowerId)
-      ? ["512", "1K", "2K", "4K"]
-      : /gemini-?3(?:[.-]1)?-(?:pro|flash)-image|nano-?banana-pro|nano-?banana-2[.-]1/.test(lowerId)
-        ? ["1K", "2K", "4K"]
-        : ["1K"];
+    const extendedAspects = nanoBanana3 || /nano-?banana-2[.-]1|gemini-?3[.-]1-flash-(?:lite-)?image/.test(lowerId);
+    const resolutions: ImageResolution[] = nanoBanana3
+      ? ["1K", "2K", "4K", "8K"]
+      : /gemini-?3[.-]1-flash-image/.test(lowerId)
+        ? ["512", "1K", "2K", "4K"]
+        : /gemini-?3(?:[.-]1)?-(?:pro|flash)-image|nano-?banana-pro|nano-?banana-2[.-]1/.test(lowerId)
+          ? ["1K", "2K", "4K"]
+          : ["1K"];
     return {
       aspectRatios: [
         "1:1",
@@ -330,6 +339,10 @@ export function rendererCapabilities(id: string): RendererCapabilities {
         ...(extendedAspects ? ["1:4", "4:1", "1:8", "8:1"] : []),
       ],
       resolutions,
+      ...(nanoBanana3 && {
+        backgrounds: ["opaque", "transparent"] satisfies ImageBackground[],
+        formats: ["svg"] satisfies ImageFormat[],
+      }),
     };
   }
 
@@ -382,14 +395,19 @@ export function isSongModel(model: Model | null | undefined): boolean {
 
 /**
  * Mark Google Lyria as a music model unless config says otherwise. Lyria has
- * no length parameter: the lengths offered for 3.5 are asked for in the prompt,
- * and its documentation gives "a couple of minutes" without an exact maximum.
- * Other versions keep their own default length.
+ * no length parameter: the lengths offered are asked for in the prompt. Lyria
+ * 3.5's documentation gives "a couple of minutes" without an exact maximum;
+ * Lyria 4 makes songs of about 45 seconds to 5 minutes. Other versions keep
+ * their own default length.
  */
 export function withSynthesizerFallback(model: Model): Model {
   const lowerId = model.id.toLowerCase();
   if (!/(?:^|[^a-z0-9])lyria(?:$|[^a-z0-9])/.test(lowerId)) return model;
-  const lengths = /(?:^|[^a-z0-9])lyria-3[.-]5(?:$|[^a-z0-9])/.test(lowerId) ? [30, 60, 120, 180] : undefined;
+  const lengths = /(?:^|[^a-z0-9])lyria-4(?:$|[^a-z0-9.])/.test(lowerId)
+    ? [60, 120, 180, 240, 300]
+    : /(?:^|[^a-z0-9])lyria-3[.-]5(?:$|[^a-z0-9])/.test(lowerId)
+      ? [30, 60, 120, 180]
+      : undefined;
   return {
     ...model,
     supportedFormats: model.supportedFormats ?? ["mp3"],

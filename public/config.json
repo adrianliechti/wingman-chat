@@ -174,9 +174,9 @@
         "label": "Claude Haiku 5.5"
       },
       {
-        "model": "gemini-4-hydrogen",
+        "model": "gemini-helium",
         "effort": "high",
-        "label": "Gemini 4 Hydrogen"
+        "label": "Gemini Helium"
       },
       {
         "model": "gpt-6.1-terra",
@@ -184,9 +184,9 @@
         "label": "GPT-6.1 Terra"
       },
       {
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "effort": "medium",
-        "label": "Claude Sonnet 5.5"
+        "label": "Claude Sonnet 5.6"
       },
       {
         "model": "gpt-6.2-sol",
@@ -199,14 +199,9 @@
         "label": "Gemini 4 Neon"
       },
       {
-        "model": "gemini-4-argon",
+        "model": "claude-opus-5-6",
         "effort": "medium",
-        "label": "Gemini 4 Argon"
-      },
-      {
-        "model": "claude-opus-5-5",
-        "effort": "medium",
-        "label": "Claude Opus 5.5"
+        "label": "Claude Opus 5.6"
       },
       {
         "model": "gemini-4-carbon",

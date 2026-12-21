@@ -230,7 +230,8 @@ function createImageTool({ client, renderer: caps, elicitation, fs }: ImageToolO
           args.resolution === "512" ||
           args.resolution === "1K" ||
           args.resolution === "2K" ||
-          args.resolution === "4K"
+          args.resolution === "4K" ||
+          args.resolution === "8K"
         ) {
           options.resolution = args.resolution;
         }

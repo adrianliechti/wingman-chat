@@ -205,6 +205,19 @@ own supported efforts instead of inheriting a vendor profile.
   instructions change. Wingman's existing bounded retry removes rejected
   signatures from replay and saved history; this recovery is covered by the
   documented prefix-mismatch error regression, alongside signed tool round trips.
+- [Claude Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview)
+  and [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+  (released and reviewed December 21, 2026): low, medium (default), high, xhigh,
+  max. Thinking is always adaptive on both; Sonnet 5.6 rejects the
+  `between_tools` setting that gives Sonnet 5.5 its `none` level, so neither
+  offers none and low is their minimal effort. Both have 1M context and
+  128,000-token output capacity. Like Fable 5.2, a thinking block that fails the
+  prefix check returns the 400 "The block is bound to a different conversation";
+  the chat and the gateway retry once without the rejected reasoning, matching
+  only that phrase as Anthropic advises. Opus 5.6 requires 30-day data retention
+  unless the organization is eligible for zero data retention. Thinking
+  summaries arrive after the reasoning ends instead of streaming. The bundled
+  Sonnet and Opus slider presets select 5.6 at medium effort.
 - [Claude Haiku 5.5](https://platform.claude.com/docs/en/models/haiku-5-5/overview)
   (reviewed October 8, 2026): low, medium (default), high, xhigh, max, plus
   gateway `none` to disable thinking. Adaptive thinking is on by default;
@@ -214,6 +227,15 @@ own supported efforts instead of inheriting a vendor profile.
 - [Gemini thinking](https://ai.google.dev/gemini-api/docs/thinking): Gemini
   3.7/3.8 Flash have low/medium/high, while 3.6 also has minimal. Gemini 3 Pro has
   low/high; 3.1 Pro also has medium. Image and live models are not chat profiles.
+- [Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium)
+  (`gemini-helium`, also listed as `gemini-4-helium`; released December 18,
+  reviewed December 21, 2026): Google's successor to Hydrogen. minimal, low,
+  medium, high (default), xhigh; minimal is near-off thinking, so the gateway
+  also sends it for disabled thinking. It keeps Hydrogen's unified
+  1,048,576-token window and 65,536-token synchronous output cap. `top_k`
+  returns a 400 and only implicit caching applies; Wingman sends neither. PDFs
+  default to rendered page images only, without extracted text. The bundled
+  slider preset that pointed at Hydrogen now selects Helium at high effort.
 - [Gemini 4 Hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen)
   (reviewed November 14, 2026): low, medium, high (default), xhigh. Input,
   thinking, and output share a 1,048,576-token window. Synchronous output is
@@ -232,7 +254,8 @@ own supported efforts instead of inheriting a vendor profile.
   (reviewed November 14, 2026): low, medium (default), high; the same unified
   window and synchronous output capacity as Argon.
 - [Gemini 4 Argon](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon)
-  (reviewed October 13, 2026): low, medium (default), high. Input, thinking, and
+  (reviewed October 13, 2026; deprecated, and routed to Carbon since December 15,
+  2026, so the bundled Argon slider preset was removed): low, medium (default), high. Input, thinking, and
   output share a 1,048,576-token window; synchronous output stops at 65,536
   tokens, and longer output needs background execution, which the gateway does
   not use. Sampling parameters are ignored and only implicit caching applies.
@@ -281,6 +304,12 @@ by default. A deployment that adds support can override `supportedBackgrounds`.
 [Gemini image settings](https://ai.google.dev/gemini-api/docs/image-generation)
 distinguish 2.5/Flash Lite's 1K output from 3 Pro's 1K–4K and 3.1 Flash's
 additional 512px output.
+[Nano Banana 3](https://aistudio.google.com/docs/models/gemini-nano-banana-3)
+(`gemini-nano-banana-3`, reviewed December 21, 2026) adds 8K output, opaque or
+transparent backgrounds, and layered SVG (`imageConfig.task: SVG_LAYERING`),
+which the gateway sends for the `svg` format. It uses the extended aspect
+ratios below. Its layer decomposition, segmentation, and upscaling tasks are not
+exposed.
 [Nano Banana 2.1](https://aistudio.google.com/docs/models/gemini-nano-banana-2.1)
 (`gemini-nano-banana-2.1`, reviewed November 14, 2026) supports 1K/2K/4K,
 without 512px. Nano Banana 2.1, 3.1 Flash Image, and
@@ -313,8 +342,13 @@ lengths of 30 seconds and 1, 2, and 3 minutes are requests, not guarantees, and
 `supportedDurations` (in seconds) replaces them or, as `[]`, hides the picker.
 Upstream also returns the lyrics as text and accepts up to ten reference
 images; the gateway's speech endpoint passes neither, so Canvas shows the
-prompt as the song's text and sends no references. Other Lyria versions are
-treated as music models without a length picker.
+prompt as the song's text and sends no references.
+[Lyria 4](https://aistudio.google.com/docs/music-generation) (`lyria-4`,
+reviewed December 21, 2026) makes songs of about 45 seconds to 5 minutes,
+again with the length asked for in the prompt, so Canvas offers 1 to 5
+minutes. It accepts one instrumental audio clip instead of images, and
+multi-turn editing; the gateway uses neither. Other Lyria versions are treated
+as music models without a length picker.
 
 Compaction thresholds are operational budgets that leave room for output and
 recovery. They are not advertised context-window sizes. Small/local deployments
@@ -368,7 +402,7 @@ capacity.
 
 Examples of documented capacities (reviewed September 23, 2026; Haiku 5.5 added
 October 8, 2026; GPT-6.1 Terra added October 26, 2026; Gemini 4 Hydrogen added November 14, 2026;
-Gemini 4 Neon added November 19, 2026):
+Gemini 4 Neon added November 19, 2026; Claude Opus/Sonnet 5.6 and Gemini Helium added December 21, 2026):
 
 | Model                                                                                                                            | Capacity | Default chat budget |
 | -------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------- |
@@ -380,9 +414,12 @@ Gemini 4 Neon added November 19, 2026):
 | [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra)                                                     | 128,000  | 64,000              |
 | [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)                                                             | 128,000  | 64,000              |
 | [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)                                                           | 128,000  | 64,000              |
+| [Claude Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview)                                                  | 128,000  | 64,000              |
+| [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)                                              | 128,000  | 64,000              |
 | [Claude Opus 5.5](https://www.anthropic.com/claude-opus-5-5)                                                                     | 128,000  | 64,000              |
 | [Claude Haiku 5.5](https://platform.claude.com/docs/en/models/haiku-5-5/overview)                                                | 128,000  | 64,000              |
 | [Claude Sonnet 4.6 on Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-4-6.html) | 64,000   | 64,000              |
+| [Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium)                                                        | 65,536   | 64,000              |
 | [Gemini 4 Hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen)                                                   | 65,536   | 64,000              |
 | [Gemini 4 Neon](https://aistudio.google.com/docs/models/gemini-4-neon)                                                           | 65,536   | 64,000              |
 | [Gemini 4 Carbon](https://aistudio.google.com/docs/models/gemini-4-carbon)                                                       | 65,536   | 64,000              |
