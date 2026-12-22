@@ -2,6 +2,7 @@ import { withAbort } from "@/shared/lib/abortSignals";
 import { waitForActivation } from "@/shared/lib/serviceWorker";
 
 const STORAGE_KEY = "app_notifications";
+const OPEN_REPLY = "wingman:open-reply";
 export const LONG_REPLY_SECONDS = 30;
 
 export function notificationPermission() {
@@ -9,7 +10,8 @@ export function notificationPermission() {
   return Notification.permission;
 }
 
-export function replyNotificationsEnabled() {
+export function replyNotificationsEnabled(permission = notificationPermission()) {
+  if (permission !== "granted") return false;
   try {
     return localStorage.getItem(STORAGE_KEY) === "true";
   } catch {
@@ -29,9 +31,22 @@ export async function setReplyNotifications(enabled: boolean) {
 }
 
 function shouldNotify() {
-  return (
-    (document.hidden || !document.hasFocus()) && replyNotificationsEnabled() && notificationPermission() === "granted"
-  );
+  return (document.hidden || !document.hasFocus()) && replyNotificationsEnabled();
+}
+
+export function listenForReplyNotifications(openChat: (chatId: string) => void) {
+  const onClick = (event: Event) => openChat((event as CustomEvent<string>).detail);
+  const onMessage = (event: MessageEvent) => {
+    if (event.data?.type === "reply-notifications/current-path") {
+      event.ports[0]?.postMessage(window.location.pathname);
+    }
+  };
+  window.addEventListener(OPEN_REPLY, onClick);
+  navigator.serviceWorker?.addEventListener("message", onMessage);
+  return () => {
+    window.removeEventListener(OPEN_REPLY, onClick);
+    navigator.serviceWorker?.removeEventListener("message", onMessage);
+  };
 }
 
 export async function notifyLongReply(
@@ -51,6 +66,7 @@ export async function notifyLongReply(
     const dismiss = () => alert.close();
     alert.onclick = () => {
       window.focus();
+      window.dispatchEvent(new CustomEvent(OPEN_REPLY, { detail: chatId }));
       dismiss();
     };
     window.addEventListener("focus", dismiss, { once: true });

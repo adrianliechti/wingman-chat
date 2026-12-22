@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { notifyLongReply, setReplyNotifications } from "./replyNotifications";
+import { notifyLongReply, replyNotificationsEnabled, setReplyNotifications } from "./replyNotifications";
 
 const show = vi.fn();
 const close = vi.fn();
@@ -71,9 +71,15 @@ it("skips quick replies and visible, focused tabs, then dismisses the alert on r
 
 it("does not prompt or notify when permission was revoked or the API is unavailable", async () => {
   await setReplyNotifications(true);
+  expect(replyNotificationsEnabled()).toBe(true);
+  FakeNotification.permission = "default";
+  expect(replyNotificationsEnabled()).toBe(false);
+  await notifyLongReply("chat", 45_000, summarize);
   FakeNotification.permission = "denied";
+  expect(replyNotificationsEnabled()).toBe(false);
   await notifyLongReply("chat", 45_000, summarize);
   vi.stubGlobal("Notification", undefined);
+  expect(replyNotificationsEnabled()).toBe(false);
   await notifyLongReply("chat", 45_000, summarize);
   expect(summarize).not.toHaveBeenCalled();
   expect(show).not.toHaveBeenCalled();

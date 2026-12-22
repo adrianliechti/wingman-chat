@@ -9,7 +9,8 @@ import {
 } from "../lib/replyNotifications";
 
 function readSettings() {
-  return { enabled: replyNotificationsEnabled(), permission: notificationPermission() };
+  const permission = notificationPermission();
+  return { enabled: replyNotificationsEnabled(permission), permission };
 }
 
 export function NotificationSettings() {
@@ -17,12 +18,22 @@ export function NotificationSettings() {
   const [pending, setPending] = useState(false);
   useEffect(() => {
     const refresh = () => setSettings(readSettings());
-    window.addEventListener("focus", refresh);
-    window.addEventListener("storage", refresh);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("storage", refresh);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    navigator.permissions
+      ?.query?.({ name: "notifications" })
+      .then((status) => {
+        if (signal.aborted) return;
+        status.addEventListener("change", refresh, { signal });
+        refresh();
+      })
+      .catch(() => {
+        // Browsers without notification permission queries refresh on return.
+      });
+    window.addEventListener("focus", refresh, { signal });
+    window.addEventListener("storage", refresh, { signal });
+    document.addEventListener("visibilitychange", refresh, { signal });
+    return () => controller.abort();
   }, []);
 
   const toggle = async () => {
@@ -45,7 +56,7 @@ export function NotificationSettings() {
         role="switch"
         aria-checked={enabled}
         aria-describedby="long-reply-description"
-        disabled={pending || (!enabled && unavailable)}
+        disabled={pending || unavailable}
         onClick={toggle}
         className="flex min-h-10 w-full items-center justify-between gap-3 rounded-md text-left text-sm font-medium text-neutral-700 disabled:cursor-not-allowed disabled:opacity-60 dark:text-neutral-300"
       >
