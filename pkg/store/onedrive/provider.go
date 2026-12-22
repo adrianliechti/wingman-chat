@@ -43,6 +43,7 @@ type Provider struct {
 	// OneDrive can accept two concurrent writes with the same If-Match ETag.
 	commits   sync.Map
 	leaseWait time.Duration
+	leaseTTL  time.Duration
 }
 
 func New() *Provider {
@@ -51,6 +52,7 @@ func New() *Provider {
 		sweepInterval: orphanSweepInterval, sweeps: map[string]time.Time{},
 		indexLoads: make(chan struct{}, indexLoadConcurrency),
 		leaseWait:  30 * time.Second,
+		leaseTTL:   2 * time.Minute,
 	}
 }
 

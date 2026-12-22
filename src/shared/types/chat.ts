@@ -13,7 +13,7 @@ export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "
 /** Image-generation quality tier (renderer models). */
 export type ImageQuality = "low" | "medium" | "high" | "xhigh" | "max";
 /** Image-generation output resolution (e.g. Gemini's 1K/2K/4K lever). */
-export type ImageResolution = "512" | "1K" | "2K" | "4K";
+export type ImageResolution = "512" | "1K" | "2K" | "4K" | "8K";
 /** Image-generation background mode beyond the default "auto" (which is omitted). */
 export type ImageBackground = "opaque" | "transparent";
 /** Image-generation output beyond the default raster image: vector SVG or animated GIF. */

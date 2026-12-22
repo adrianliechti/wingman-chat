@@ -280,6 +280,8 @@ export class FileSync {
   private batchDeletes = true;
   /** Remote applies that failed during the current fullSync. */
   private applyFailures = 0;
+  /** A successful upload alone cannot clear an incomplete deletion check. */
+  private verificationFailed = false;
 
   private activity: FileSyncActivity = {
     syncing: false,
@@ -428,7 +430,7 @@ export class FileSync {
         else if (deletes.length) await this.deleteBatch(deletes, progress);
       }
       await this.saveState();
-      if (this.dirty.size === 0) {
+      if (this.dirty.size === 0 && !this.verificationFailed) {
         this.setActivity({ lastSyncAt: new Date().toISOString(), lastError: null });
       } else {
         this.setActivity({});
@@ -710,6 +712,7 @@ export class FileSync {
       // Markers present now; this reconcile may release them afterwards.
       const kept = await keptChatWorkspaces(this.userId);
       const [local, remote] = await Promise.all([scanLocalTree(), api.listFiles()]);
+      this.verificationFailed = false;
       const remoteIds = new Set(remote.map(({ id }) => id));
       const stateById = new Map(Object.entries(this.state.entries).map(([path, e]) => [e.id, { path, entry: e }]));
 
@@ -750,12 +753,14 @@ export class FileSync {
           ({ files, deleted }) => ({ live: new Set(files.map((file) => file.id)), deleted }),
           (error) => {
             console.warn("fileSync: couldn't recheck the backup listing", error);
+            this.verificationFailed = true;
             return undefined;
           },
         );
         const state = await current;
-        if (!state || state.live.has(id)) return "retry";
-        if (!state.deleted) return "unsupported";
+        if (!state) return "unconfirmed";
+        if (state.live.has(id)) return "retry";
+        if (!state.deleted) return "unconfirmed";
         return state.deleted.has(id) ? "deleted" : "missing";
       };
 
@@ -779,7 +784,7 @@ export class FileSync {
           }
           const state = await currentState(entry.id);
           if (state === "retry") continue;
-          if (state === "unsupported") {
+          if (state === "unconfirmed") {
             this.localOnly.set(path, `${path}: The server could not confirm this file's backup state.`);
             continue;
           }
@@ -830,6 +835,9 @@ export class FileSync {
         }
       }
 
+      if (this.verificationFailed) {
+        throw new Error("Could not verify file deletions in the backup. Local copies were kept. Retry sync.");
+      }
       if (this.applyFailures > 0) {
         throw new Error(
           `${this.applyFailures} backup ${this.applyFailures === 1 ? "file" : "files"} could not be restored. Retry after checking the backup.`,

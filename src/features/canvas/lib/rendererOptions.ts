@@ -38,7 +38,8 @@ export const RESOLUTION_OPTIONS: { value: RenderResolution; label: string; descr
   { value: "512", label: "512", description: "Small and fast" },
   { value: "1K", label: "1K", description: "Standard size" },
   { value: "2K", label: "2K", description: "Sharper, slower" },
-  { value: "4K", label: "4K", description: "Highest, slowest" },
+  { value: "4K", label: "4K", description: "Very sharp, slow" },
+  { value: "8K", label: "8K", description: "Highest, slowest" },
 ];
 
 export const BACKGROUND_OPTIONS: { value: ImageBackground; label: string; description: string }[] = [

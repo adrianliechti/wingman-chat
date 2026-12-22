@@ -186,3 +186,22 @@ func TestDeletedFilesExpire(t *testing.T) {
 		t.Fatalf("retained deletions: %v %v", deleted, err)
 	}
 }
+
+func TestDeletedFilesExpireWithoutAnotherWrite(t *testing.T) {
+	p, _ := newTestProvider(t)
+	ctx := testSession()
+	state, err := p.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed a previously saved index as it would look after 91 idle days.
+	state.DeletedFiles["expired-1234"] = time.Now().Add(-91 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	state.DeletedFiles["recent-12345"] = deletionTime()
+	if err := p.commit(ctx, state, driveItem{}); err != nil {
+		t.Fatal(err)
+	}
+	_, deleted, err := p.ListFilesWithDeleted(testSession())
+	if err != nil || !slices.Equal(deleted, []string{"recent-12345"}) {
+		t.Fatalf("listed expired deletions: %v %v", deleted, err)
+	}
+}

@@ -1,6 +1,8 @@
 import { ImageRenderer, type DrawOptions } from "../../../src/features/canvas/lib/gl/renderer";
 import { DEFAULTS, type Adjustments } from "../../../src/features/canvas/lib/recipe";
-import { decodeBitmap, renderExport } from "../../../src/features/canvas/lib/exportImage";
+import { decodeBitmap, exportFormats, renderExport } from "../../../src/features/canvas/lib/exportImage";
+import { videoMetadata } from "../../../src/features/canvas/lib/video";
+import { heicToJpeg, portableImageBlob, resizeImageBlob } from "../../../src/shared/lib/utils";
 
 function renderer(source: ImageData, floating = true) {
   const canvas = document.createElement("canvas");
@@ -32,7 +34,17 @@ function renderer(source: ImageData, floating = true) {
   };
 }
 
-const api = { renderer, DEFAULTS, decodeBitmap, renderExport };
+const api = {
+  renderer,
+  DEFAULTS,
+  decodeBitmap,
+  renderExport,
+  exportFormats,
+  videoMetadata,
+  resizeImageBlob,
+  portableImageBlob,
+  heicToJpeg,
+};
 declare global {
   interface Window {
     canvasE2E: typeof api;

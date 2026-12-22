@@ -10,6 +10,25 @@ export const EXPORT_FORMATS: { value: ExportFormat; label: string; description: 
   { value: "webp", label: "WebP", description: "Small, keeps transparency" },
 ];
 
+let encodesWebP: boolean | undefined;
+
+/** The export formats this browser can encode: Safari's canvas has no WebP encoder. */
+export function exportFormats(): typeof EXPORT_FORMATS {
+  encodesWebP ??= canEncode("image/webp");
+  return encodesWebP ? EXPORT_FORMATS : EXPORT_FORMATS.filter((format) => format.value !== "webp");
+}
+
+// Canvas encoders fall back to PNG for a type they cannot write.
+function canEncode(type: string): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    return canvas.toDataURL(type).startsWith(`data:${type}`);
+  } catch {
+    return false;
+  }
+}
+
 /** Longest edge of the interactive preview texture; export always uses full resolution. */
 export const PREVIEW_MAX_EDGE = 2048;
 

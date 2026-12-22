@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor } from "../hooks/useEditor";
 import { newVersion } from "../hooks/useImages";
 import { useRenderer } from "../hooks/useRenderer";
-import { EXPORT_FORMATS, exportFilename, type ExportFormat, renderExport } from "../lib/exportImage";
+import { exportFilename, exportFormats, type ExportFormat, renderExport } from "../lib/exportImage";
 import { cropBounds, GEOMETRY, isDefaultGeometry, NO_CROP, outputSize, sourceMatrix } from "../lib/geometry";
 import { imageDimensions } from "../lib/images";
 import { loadVersionBlob } from "../lib/imageStorage";
@@ -459,7 +459,7 @@ export function Editor({ image, updateImage, model, compact, onSwipe }: EditorPr
                 </MenuButton>
               }
             >
-              {EXPORT_FORMATS.map((format) => (
+              {exportFormats().map((format) => (
                 <DropdownMenuItem
                   key={format.value}
                   description={format.description}

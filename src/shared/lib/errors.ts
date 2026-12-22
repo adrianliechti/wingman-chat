@@ -53,6 +53,9 @@ export function isReasoningReplayError(error: unknown): boolean {
     message.includes("invalid_encrypted_content") ||
     message.includes("encrypted content could not be verified") ||
     (message.includes("reasoning") && message.includes("required following item")) ||
+    // Claude's preserved-thinking prefix check (Fable 5.2, Opus/Sonnet 5.6);
+    // Anthropic documents only this phrase as stable.
+    message.includes("the block is bound to a different conversation") ||
     (message.includes("thinking") &&
       (message.includes("invalid signature") ||
         message.includes("signature verification failed") ||

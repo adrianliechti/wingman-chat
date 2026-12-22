@@ -434,6 +434,20 @@ describe("reasoning effort levels", () => {
     expect(compactThreshold(id)).toBe(200_000);
   });
 
+  it.each(["gemini-helium", "gemini-4-helium", "google/gemini-helium", "models/gemini-helium"])(
+    "configures Helium's minimal and xhigh thinking levels: %s",
+    (id) => {
+      const [model] = configureModels([{ id, name: id }], []);
+      expect(model).toMatchObject({
+        supportedEfforts: ["minimal", "low", "medium", "high", "xhigh"],
+        defaultEffort: "high",
+        maxOutputTokens: 65_536,
+      });
+      expect(minimalEffort(model)).toBe("minimal");
+      expect(compactThreshold(id)).toBe(200_000);
+    },
+  );
+
   it.each(["gemini-4-carbon", "google/gemini-4-carbon", "gemini-4-argon"])(
     "configures the Gemini 4 reasoning models: %s",
     (id) => {
@@ -533,6 +547,20 @@ describe("reasoning effort levels", () => {
     expect(defaultEffort("claude-sonnet-5-5")).toBe("high");
     expect(minimalEffort("claude-sonnet-5-5")).toBe("none");
     expect(modelMaxOutputTokens("claude-sonnet-5-5")).toBe(128_000);
+    // Opus and Sonnet 5.6 always think and both default to medium.
+    for (const id of [
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+      "global.anthropic.claude-sonnet-5-6",
+      "claude-opus-5.6",
+    ]) {
+      expect(supportedEfforts(id)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+      expect(defaultEffort(id)).toBe("medium");
+      expect(minimalEffort(id)).toBe("low");
+      expect(modelMaxOutputTokens(id)).toBe(128_000);
+      expect(compactThreshold(id)).toBe(272_000);
+    }
+    expect(supportedEfforts("claude-sonnet-5-60")).toBeUndefined();
     // OpenAI documents medium for gpt-5.5 and gpt-5.6, not the smaller variants.
     expect(defaultEffort("gpt-5.5")).toBe("medium");
     expect(defaultEffort("gpt-5-5")).toBe("medium");
@@ -706,6 +734,20 @@ describe("configured model catalogue", () => {
     expect(rendererCapabilities("gemini-3-pro-image").aspectRatios).not.toContain("8:1");
   });
 
+  it("maps Nano Banana 3's 8K, transparent and layered SVG output", () => {
+    for (const id of ["gemini-nano-banana-3", "google/gemini-nano-banana-3"]) {
+      expect(modelType(id)).toBe("renderer");
+      expect(rendererCapabilities(id)).toMatchObject({
+        resolutions: ["1K", "2K", "4K", "8K"],
+        backgrounds: ["opaque", "transparent"],
+        formats: ["svg"],
+      });
+      expect(rendererCapabilities(id).aspectRatios).toEqual(expect.arrayContaining(["1:8", "8:1"]));
+      expect(rendererCapabilities(id).qualities).toBeUndefined();
+    }
+    expect(rendererCapabilities("gemini-nano-banana-30").formats).toBeUndefined();
+  });
+
   it("maps GPT Image 2.6 vector, animation and complexity output", () => {
     for (const id of ["gpt-image-2.6-flare", "openai/gpt-image-2.6-sunburst", "gpt-image-2-6-flare-2026-10-01"]) {
       expect(rendererCapabilities(id)).toMatchObject({
@@ -753,10 +795,19 @@ describe("Lyria model mapping", () => {
     expect(isVideoRenderer(lyria)).toBe(false);
   });
 
-  it("does not apply 3.5 lengths to other Lyria versions", () => {
-    const next = catalog("google/lyria-4");
-    expect(isSongModel(next)).toBe(true);
-    expect(next.supportedDurations).toBeUndefined();
+  it("offers Lyria 4 lengths up to five minutes", () => {
+    const lyria = catalog("lyria-4");
+    expect(lyria).toMatchObject({ name: "Lyria 4", supportedDurations: [60, 120, 180, 240, 300] });
+    expect(catalog("google/lyria-4").supportedDurations).toEqual([60, 120, 180, 240, 300]);
+    expect(isSongModel(lyria)).toBe(true);
+  });
+
+  it("does not apply known lengths to other Lyria versions", () => {
+    for (const id of ["lyria-5", "lyria-4.5"]) {
+      const next = catalog(id);
+      expect(isSongModel(next)).toBe(true);
+      expect(next.supportedDurations).toBeUndefined();
+    }
     expect(catalog("google/lyria-3.5").supportedDurations).toEqual([30, 60, 120, 180]);
   });
 

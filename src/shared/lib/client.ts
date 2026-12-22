@@ -91,7 +91,7 @@ export interface RenderOptions {
   /** Quality tier; higher is slower and may cost more. */
   quality?: ImageQuality;
   /** Output resolution. */
-  resolution?: "512" | "1K" | "2K" | "4K" | "360p" | "720p" | "1080p";
+  resolution?: "512" | "1K" | "2K" | "4K" | "8K" | "360p" | "720p" | "1080p";
   /** Background handling (only honored by models that support it). */
   background?: "transparent" | "opaque";
   /**

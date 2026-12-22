@@ -176,14 +176,15 @@ ticket expired, are removed by a background sweep: when an account starts a
 direct upload, each replica checks that account at most once a day and deletes
 unreferenced objects older than 24 hours.
 
-OneDrive uses conditional index writes with Microsoft Graph ETags to coordinate
-requests across replicas. Unrelated resource
-changes merge and retry; concurrent
-changes to the same resource return a conflict. A changed keystore or reset
-generation rejects uploads that started before that change. Each configured backup
-also has a generation identifier that rejects requests from devices using an older backup. No lock files, persistent volume, or shared
-filesystem are required. Encrypted upload
-spools use the backend's temporary directory and are removed after each request.
+Replicas take an exclusive lease on `index.lock` in the OneDrive backup folder
+and use Microsoft Graph ETags for conditional index writes. During long commits
+the writer renews the two-minute lease every 40 seconds. A failed renewal cancels
+the write and leaves potentially published objects available for reconciliation.
+Unrelated changes merge and retry. Concurrent changes to the same resource
+return a conflict. A changed keystore or reset generation rejects uploads that
+started before that change. The backend needs no shared filesystem or persistent
+volume. Encrypted upload spools use the backend's temporary directory and are
+removed after each request.
 
 Each Graph call costs a few hundred milliseconds, so each replica keeps two
 in-memory caches. It caches the app-folder ID per access token for up to an hour, and
@@ -216,6 +217,16 @@ failure and must be retried rather than accepting a partial backup. OneDrive's r
 bin and version-history policies still apply: a reset or PIN change cannot revoke
 historical copies already retained by OneDrive. Restoring backups uses Wingman's
 restore controls, rather than manually reverting individual OneDrive objects.
+
+### Live OneDrive test
+
+To exercise lease renewal and deletion expiry, supply a short-lived delegated
+Graph token through the `WINGMAN_ONEDRIVE_TEST_TOKEN` environment variable and run
+`go test -count=1 -run '^TestLiveOneDriveBackup$' -v ./pkg/store/onedrive`.
+The test uses a fresh folder next to `backup` in the app folder, holds a write
+open for over two minutes, checks both files, and verifies removal of the test
+folder. If interrupted, use the folder name in the test log to clean up.
+The test skips when the variable is unset.
 
 ## When does it sync?
 

@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useComposerDraft } from "../context/ComposerDraftProvider";
 import { inferContentTypeFromPath } from "@/shared/lib/fileTypes";
 import { notify } from "@/shared/lib/notify";
-import { formatBytes, readAsDataURL, resizeImageBlob } from "@/shared/lib/utils";
+import { formatBytes, heicToJpeg, readAsDataURL, resizeImageBlob } from "@/shared/lib/utils";
 import type { ContentPart } from "@tanstack/ai";
 import { mediaFromDataUrl, type MediaPart } from "@/shared/lib/messages";
 import { beginAttachmentBackupPause } from "@/shared/lib/chatBackupActivity";
@@ -94,11 +94,14 @@ export function useFileAttachments({
 
           const images: { file: File; keepOriginal: boolean }[] = [];
           const artifacts: File[] = [];
-          for (const file of files) {
-            const effectiveType =
-              file.type && file.type !== "application/octet-stream"
-                ? file.type
-                : (inferContentTypeFromPath(file.name) ?? file.type);
+          for (const picked of files) {
+            const pickedType =
+              picked.type && picked.type !== "application/octet-stream"
+                ? picked.type
+                : (inferContentTypeFromPath(picked.name) ?? picked.type);
+            // iPhone photos become JPEG, so the model sees them like any other photo.
+            const file = await heicToJpeg(picked, pickedType);
+            const effectiveType = file === picked ? pickedType : file.type;
             const uniqueName = dedupeFileName(file.name, taken);
             const effectiveFile =
               effectiveType !== file.type || uniqueName !== file.name

@@ -53,9 +53,12 @@ export function showChanges(messageId: string) {
   if (!supported()) return;
   const turn = findTurn(document, messageId);
   if (!turn) return;
-  const ranges = changedRanges(turn.sources, turn.target);
+  const ranges = turn.ranges();
   if (ranges.length) flash(ranges);
 }
+
+// Compare only rendered message text. Activity rows and usage counts also change between turns.
+const textParts = (message: HTMLElement) => Array.from(message.querySelectorAll<HTMLElement>("[data-message-text]"));
 
 /** A reply and the earlier text it may revise: the previous turn's replies and the prompt. */
 function findTurn(container: ParentNode, messageId?: string) {
@@ -74,7 +77,14 @@ function findTurn(container: ParentNode, messageId?: string) {
   const previousPrompt = messages.slice(0, prompt).findLastIndex((element) => element.dataset.role === "user");
   return {
     target,
-    sources: { previous: messages.slice(previousPrompt + 1, prompt), prompt: messages[prompt] },
+    ranges: () =>
+      changedRanges(
+        {
+          previous: messages.slice(previousPrompt + 1, prompt).flatMap(textParts),
+          prompt: textParts(messages[prompt]),
+        },
+        textParts(target),
+      ),
   };
 }
 
@@ -105,7 +115,7 @@ export function useChangeHighlight(container: HTMLElement | null, isResponding: 
     };
     const show = () => {
       stop();
-      const ranges = changedRanges(turn.sources, turn.target);
+      const ranges = turn.ranges();
       if (!ranges.length) return;
       if (turn.target.dataset.messageId) markChanged(turn.target.dataset.messageId);
       flash(ranges);

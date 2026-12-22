@@ -316,19 +316,19 @@ function ChatInputBody({
   // Force layout recalculation on mount to fix initial sizing issues
   useEffect(() => {
     if (containerRef.current) {
-      void containerRef.current.offsetHeight;
+      containerRef.current.offsetHeight;
     }
     if (contentInputRef.current) {
-      void contentInputRef.current.offsetHeight;
+      contentInputRef.current.offsetHeight;
     }
   }, []);
 
   // On touchscreens, only an explicit New chat action should open the keyboard.
   useLayoutEffect(() => {
-    if (!draftLoaded || chatLoading || isRealtimeSelected) return;
+    if (!draftLoaded || submitting || chatLoading || isRealtimeSelected) return;
     if (!takeFocusRequest?.() && window.matchMedia("(pointer: coarse)").matches) return;
     contentInputRef.current?.focus();
-  }, [draftLoaded, chatLoading, isRealtimeSelected, takeFocusRequest]);
+  }, [draftLoaded, submitting, chatLoading, isRealtimeSelected, takeFocusRequest]);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
