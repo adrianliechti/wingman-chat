@@ -15,6 +15,7 @@ import { chatCompaction, preserveSkillContext } from "../lib/chatCompaction";
 import { getConfig } from "@/shared/config";
 import { RunSidecar, approvalTools } from "@/shared/lib/agent";
 import { streamChatWithUiRepair } from "../lib/inlineUiRepair";
+import { notificationSummary } from "../lib/notificationSummary";
 import { getErrorInfo, isAbortError } from "@/shared/lib/errors";
 import { artifactRefPart, isUserPrompt, messageText, textMetadata, updateToolResultMeta } from "@/shared/lib/messages";
 import { compactThreshold, modelSupportsVision } from "@/shared/lib/models";
@@ -32,6 +33,7 @@ import { useAgents } from "@/features/agent/hooks/useAgents";
 import { beginMemoryRun, enqueueMemoryLearning } from "@/features/agent/lib/memoryLearning";
 import { recallMemory } from "@/features/agent/lib/memoryRecall";
 import { reconcileMemorySources } from "@/features/agent/lib/memorySources";
+import { notifyLongReply } from "@/features/settings/lib/replyNotifications";
 
 /** One native runtime per thread. The live transcript and its hydration source stay with it. */
 interface Session {
@@ -130,6 +132,8 @@ export function useChatRun({
       runContext: RunAgentInputContext,
     ): AsyncGenerator<AGUIEvent> {
       if (!model) throw new Error("No model selected");
+      const startedAt = performance.now();
+      const summarizer = config.chat?.summarizer || model.id;
       const { id, sidecar } = session;
       const agentId = getChat(id)?.agentId;
       const agent = agentId ? getAgent(agentId) : undefined;
@@ -218,7 +222,7 @@ export function useChatRun({
                   chatCompaction(
                     client,
                     threshold,
-                    config.chat?.summarizer || model.id,
+                    summarizer,
                     runSignal,
                     chatMetadataStore(
                       () => getChat(id)?.metadata,
@@ -256,10 +260,19 @@ export function useChatRun({
             updateChat(id, (prev) => ({ messages: updateToolResultMeta(prev.messages, callId, meta) }));
           },
           onComplete: async (result) => {
-            if (!memory || result.status !== "completed" || !active()) return;
+            if (result.status !== "completed" || !active()) return;
+            void notifyLongReply(id, performance.now() - startedAt, (summarySignal) =>
+              notificationSummary(
+                client,
+                models.find((m) => m.id === summarizer) ?? summarizer,
+                result.messages.at(-1),
+                summarySignal,
+              ),
+            ).catch((error) => console.warn("Could not show reply notification:", error));
+            if (!memory) return;
             const delta = result.messages.slice(startLength);
             if (outgoing) delta.unshift(outgoing);
-            await enqueueMemoryLearning(memory, id, config.chat?.summarizer || model.id, delta).catch((error) =>
+            await enqueueMemoryLearning(memory, id, summarizer, delta).catch((error) =>
               console.warn("Memory learning could not be queued:", error),
             );
           },
@@ -271,6 +284,7 @@ export function useChatRun({
     },
     [
       model,
+      models,
       chatIdRef,
       chatMemory,
       fsRef,

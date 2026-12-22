@@ -5,10 +5,12 @@ import { ViewTransition, useCallback, useEffect, useRef, useState } from "react"
 import { useVisualViewport } from "@/shared/hooks/useVisualViewport";
 import { useAgents } from "@/features/agent/hooks/useAgents";
 import { useArtifacts } from "@/features/artifacts/hooks/useArtifacts";
+import { useChatNavigate } from "@/features/chat/hooks/useChatNavigate";
 import { useProjects } from "@/features/projects/context/ProjectsContext";
 import { AccountLinks, AccountMenu } from "@/features/settings/components/AccountMenu";
 import { SettingsDrawer } from "@/features/settings/components/SettingsDrawer";
 import { SyncIndicator } from "@/features/settings/components/SyncIndicator";
+import { listenForReplyNotifications } from "@/features/settings/lib/replyNotifications";
 import { useToolsContext } from "@/features/tools";
 import { COMPANION_ID } from "@/features/tools/hooks/useCompanion";
 import { getConfig } from "@/shared/config";
@@ -56,11 +58,14 @@ export function AppLayout() {
   const { showAgentDrawer, currentAgent } = useAgents();
   const { showAppDrawer } = useApp();
   const { editingProjectId } = useProjects();
+  const { openChat } = useChatNavigate();
   const { companionAvailable, companionEnabled, getProviderState } = useToolsContext();
   // Header indicator reflects the companion's actual availability: the live
   // connection state under an agent (its config decides), the persisted global
   // flag otherwise.
   const companionActive = currentAgent ? getProviderState(COMPANION_ID) === ProviderState.Connected : companionEnabled;
+
+  useEffect(() => listenForReplyNotifications(openChat), [openChat]);
 
   // Detect if any panel is open - sidebar becomes overlay when panels are open
   const hasPanelOpen =

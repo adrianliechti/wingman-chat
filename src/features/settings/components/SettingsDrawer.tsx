@@ -1,5 +1,6 @@
 import { Dialog, Transition } from "@headlessui/react";
 import {
+  Bell,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -46,6 +47,7 @@ import { SelectMenu } from "@/shared/ui/SelectMenu";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { useAudioDevices } from "@/shell/hooks/useAudioDevices";
 import { OpfsBrowser } from "./OpfsBrowser";
+import { NotificationSettings } from "./NotificationSettings";
 import { SyncSection } from "./SyncSection";
 
 interface SettingsDrawerProps {
@@ -55,11 +57,12 @@ interface SettingsDrawerProps {
   initialSection?: string;
 }
 
-type SectionId = "general" | "audio" | "profile" | "backup" | "companion" | "advanced";
+type SectionId = "general" | "audio" | "notifications" | "profile" | "backup" | "companion" | "advanced";
 
 const SECTION_META: { id: SectionId; label: string; icon: React.ReactNode }[] = [
   { id: "general", label: "Appearance", icon: <Palette size={16} /> },
   { id: "audio", label: "Audio", icon: <Mic size={16} /> },
+  { id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
   { id: "profile", label: "Profile", icon: <User size={16} /> },
   { id: "backup", label: "Backup", icon: <HardDrive size={16} /> },
   { id: "companion", label: "Companion", icon: <Coffee size={16} /> },
@@ -646,6 +649,17 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
                               </>
                             )}
                           </div>
+                        </section>
+                      )}
+
+                      {section === "notifications" && (
+                        <section aria-labelledby="notification-settings-heading" className="space-y-6">
+                          <SettingsViewHeader
+                            id="notification-settings-heading"
+                            title="Notifications"
+                            description="These settings apply only to this browser."
+                          />
+                          <NotificationSettings />
                         </section>
                       )}
 

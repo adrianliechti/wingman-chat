@@ -22,6 +22,7 @@ import { isDataUrl } from "@/shared/lib/fileContent";
 import { isBinaryContentType } from "@/shared/lib/fileTypes";
 import { decodeBase64, parseDataUrl } from "@/shared/lib/utils";
 import { withAbort } from "./abortSignals";
+import { waitForActivation } from "./serviceWorker";
 import { requestPortReply } from "./messagePortRpc";
 import type { File } from "@/shared/types/file";
 
@@ -105,38 +106,6 @@ function ensureRecoveryListener(): void {
       port.close();
     }
   });
-}
-
-/**
- * Wait for the registration's worker to reach the `activated` state.
- *
- * We can't use `navigator.serviceWorker.ready` here: it resolves with the
- * registration that controls the *current page*, but our SW's scope is
- * `/__preview__/` (the main app is served from `/`), so this page is never
- * controlled. The SW is still fully functional for fetches made from within
- * its scope (i.e. the preview iframe).
- */
-async function waitForActivation(reg: ServiceWorkerRegistration, signal: AbortSignal): Promise<void> {
-  const worker = reg.active || reg.installing || reg.waiting;
-  if (!worker) throw new Error("Service worker unavailable.");
-  if (worker.state === "activated") return;
-  let onChange!: () => void;
-  try {
-    await withAbort(
-      signal,
-      () =>
-        new Promise<void>((resolve, reject) => {
-          onChange = () => {
-            if (worker.state === "activated") resolve();
-            else if (worker.state === "redundant") reject(new Error("Preview service worker activation failed."));
-          };
-          worker.addEventListener("statechange", onChange);
-          onChange();
-        }),
-    );
-  } finally {
-    if (onChange) worker.removeEventListener("statechange", onChange);
-  }
 }
 
 async function ensureRegistration(): Promise<ServiceWorkerRegistration> {
