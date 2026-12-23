@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { notify } from "@/shared/lib/notify";
-import { PersistenceQueue, registerPersistenceQueue } from "@/shared/lib/persistence";
+import { PendingSaveError, PersistenceQueue, registerPersistenceQueue } from "@/shared/lib/persistence";
 
 export function reportPersistenceError(error: unknown): void {
   console.error("Persistence failed:", error);
+  if (error instanceof PendingSaveError) return;
   notify.error("Couldn't save changes", "Your latest changes may not survive a reload. Please try again.");
 }
 

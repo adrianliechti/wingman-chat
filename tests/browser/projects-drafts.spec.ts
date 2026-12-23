@@ -378,7 +378,11 @@ test("a failed chat save preserves the draft, skills and attachments for retry",
     };
   });
   await composer(page).press("Enter");
-  await expect(page.getByText("Message failed", { exact: true })).toBeVisible();
+  const unsent = page.getByRole("status").filter({ hasText: "Message wasn’t sent" });
+  await expect(unsent).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Message wasn’t sent" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry saving", exact: true })).toBeVisible();
+  await expect(page.getByText("Couldn't save changes", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove skill draft-response" })).toBeEnabled();
   await expect(composer(page)).toBeEnabled();
   await expect(composer(page)).toHaveValue("Keep my unsent message");
@@ -386,6 +390,7 @@ test("a failed chat save preserves the draft, skills and attachments for retry",
   expect((await page.evaluate(() => window.reactUiE2E.state())).calls).toBe(0);
   await composer(page).press("Enter");
   await expect.poll(() => page.evaluate(() => window.reactUiE2E.state().calls)).toBe(1);
+  await expect(unsent).toHaveCount(0);
   await expect(composer(page)).toHaveValue("");
   await expect(page.locator("footer").getByTitle("keep.txt", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove skill draft-response" })).toHaveCount(0);

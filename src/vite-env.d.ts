@@ -69,3 +69,10 @@ interface FileSystemDirectoryHandle {
   values(): AsyncIterableIterator<FileSystemHandle>;
   [Symbol.asyncIterator](): AsyncIterableIterator<[string, FileSystemHandle]>;
 }
+
+interface Navigator {
+  readonly storageBuckets?: {
+    keys(): Promise<string[]>;
+    open(name: string): Promise<{ getDirectory(): Promise<FileSystemDirectoryHandle> }>;
+  };
+}

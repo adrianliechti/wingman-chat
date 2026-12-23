@@ -1,5 +1,6 @@
 import type JSZip from "jszip";
 import { notify } from "./notify";
+import { flushForBackup } from "./persistence";
 import { downloadBlob } from "./utils";
 
 type Progress = (fraction: number) => void;
@@ -52,7 +53,7 @@ function zipStream(zip: JSZip, onProgress?: Progress) {
 }
 
 /** Build a Blob from chunks without JSZip concatenating a second full byte array. */
-export function generateZipBlob(zip: JSZip, onProgress?: Progress): Promise<Blob> {
+function generateZipBlob(zip: JSZip, onProgress?: Progress): Promise<Blob> {
   return new Response(zipStream(zip, onProgress), { headers: { "Content-Type": ZIP_TYPE } }).blob();
 }
 
@@ -64,13 +65,29 @@ export function readZipEntryBlob(entry: JSZip.JSZipObject): Promise<Blob> {
   return new Response(readable(streamable.internalStream("uint8array"))).blob();
 }
 
+async function prepareBackupZip(createZip: () => Promise<JSZip>) {
+  const saved = await flushForBackup();
+  return { zip: await createZip(), saved };
+}
+
+function warnIfIncomplete(saved: boolean): void {
+  if (!saved) notify.warning("Recent edits may be missing from this backup");
+}
+
+export async function exportZipBlob(createZip: () => Promise<JSZip>, onProgress?: Progress): Promise<Blob> {
+  const { zip } = await prepareBackupZip(createZip);
+  return generateZipBlob(zip, onProgress);
+}
+
 /** Download an export through the browser download manager. */
 export async function downloadZip(
   filename: string,
   createZip: () => Promise<JSZip>,
   onProgress?: Progress,
 ): Promise<void> {
-  await downloadBlob(await generateZipBlob(await createZip(), onProgress), filename);
+  const { zip, saved } = await prepareBackupZip(createZip);
+  await downloadBlob(await generateZipBlob(zip, onProgress), filename);
+  warnIfIncomplete(saved);
 }
 
 /** Backups open the picker before snapshot/compression work can consume the user gesture. */
@@ -96,15 +113,22 @@ export async function saveZip(filename: string, createZip: () => Promise<JSZip>,
       if (!(error instanceof DOMException) || !["SecurityError", "NotAllowedError"].includes(error.name)) throw error;
     }
   }
-  const zip = await createZip();
-  if (handle) {
-    // Open the output after the snapshot to shorten the lifetime of its staging file.
-    if (await writeToFile(handle, zip, onProgress)) return;
+  const { zip, saved } = await prepareBackupZip(createZip);
+  // Open the output after the snapshot to shorten the lifetime of its staging file.
+  const savedToFile = handle && (await writeToFile(handle, zip, onProgress));
+  if (!savedToFile) {
+    onProgress?.(0);
+    await downloadBlob(await generateZipBlob(zip, onProgress), filename);
   }
-  onProgress?.(0);
-  await downloadBlob(await generateZipBlob(zip, onProgress), filename);
-  if (handle) {
-    notify.warning("Archive download started", "The chosen file could not be written. Check your browser downloads.");
+  if (handle && !savedToFile) {
+    notify.warning(
+      "Backup sent to browser downloads",
+      saved
+        ? "The chosen file couldn’t be written."
+        : "The chosen file couldn’t be written. Recent edits may be missing.",
+    );
+  } else {
+    warnIfIncomplete(saved);
   }
 }
 

@@ -50,7 +50,7 @@ export class MemoryOpfs {
       await this.beforeSnapshotRead?.(path);
       if (this.versions.get(path) !== version)
         throw new DOMException(
-          "An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.",
+          "The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.",
           "NotReadableError",
         );
     };
@@ -73,6 +73,7 @@ export class MemoryOpfs {
       if (!name || name === "." || name === ".." || /[\\/]/.test(name)) throw new TypeError("Invalid name");
       return path ? `${path}/${name}` : name;
     };
+    const entries = () => this.entries(path);
     return {
       kind: "directory",
       name: path.split("/").at(-1) ?? "",
@@ -106,7 +107,10 @@ export class MemoryOpfs {
         }
         this.directories.delete(full);
       },
-      entries: () => this.entries(path),
+      entries,
+      keys: async function* () {
+        for await (const [name] of entries()) yield name;
+      },
     } as unknown as FileSystemDirectoryHandle;
   }
 

@@ -41,12 +41,15 @@ function Fixture() {
         loaded: plugins.isLoaded,
         selected: JSON.parse(localStorage.getItem("app_tools") ?? "[]") as string[],
         plugins: plugins.plugins,
-        providers: tools.providers.map((provider) => ({
-          id: provider.id,
-          state: tools.getProviderState(provider.id),
-          enabled: tools.isProviderEnabled(provider.id),
-          tools: provider.tools.map((tool) => tool.name),
-        })),
+        // The built-in artifacts provider isn't an MCP connection.
+        providers: tools.providers
+          .filter((provider) => provider.id !== "artifacts")
+          .map((provider) => ({
+            id: provider.id,
+            state: tools.getProviderState(provider.id),
+            enabled: tools.isProviderEnabled(provider.id),
+            tools: provider.tools.map((tool) => tool.name),
+          })),
         pluginEnabled: tools.isProviderEnabled(owner),
         pluginState: tools.getProviderState(owner),
         companionAvailable: tools.companionAvailable,

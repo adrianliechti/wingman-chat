@@ -19,11 +19,16 @@ export function withPersistenceLock<T>(key: string, operation: () => Promise<T>)
   return result;
 }
 
+export class PendingSaveError extends AggregateError {
+  constructor(errors: Iterable<unknown>) {
+    super(errors, "Some changes could not be saved");
+  }
+}
+
 /**
  * Coalesce pending snapshots by ID and finish each write before starting another.
- * Deletion is an ordinary queued operation: it replaces a pending save and waits
- * for an already-running save. Failed operations stay pending for an explicit
- * flush or the next edit; they never spin in an automatic retry loop.
+ * Deletion replaces a pending save and waits for an already-running save.
+ * Failed operations stay pending for an explicit flush or the next edit.
  */
 export class PersistenceQueue {
   private pending = new Map<string, () => Promise<void>>();
@@ -32,6 +37,7 @@ export class PersistenceQueue {
   private readonly batch: Batcher<string>;
   private readonly onError: (error: unknown) => void;
   private stopped = false;
+  private saveFailed = false;
 
   constructor(onError: (error: unknown) => void, delayMs = 100) {
     this.onError = onError;
@@ -49,6 +55,10 @@ export class PersistenceQueue {
     return this.pending.has(id);
   }
 
+  get hasFailedSaves(): boolean {
+    return this.saveFailed && !this.stopped;
+  }
+
   private unschedule(): void {
     this.batch.cancel();
     this.batch.clear();
@@ -58,6 +68,7 @@ export class PersistenceQueue {
     this.stopped = true;
     this.pending.clear();
     this.unschedule();
+    updateSaveNotice();
     return this.active?.catch(() => {}) ?? Promise.resolve();
   }
 
@@ -89,21 +100,45 @@ export class PersistenceQueue {
             errors.set(id, error);
           }
         }
-        if (errors.size) throw new AggregateError([...errors.values()], "Some changes could not be saved");
+        this.saveFailed = errors.size > 0;
+        if (this.saveFailed) throw new PendingSaveError(errors.values());
       })
       .finally(() => {
         this.active = undefined;
+        updateSaveNotice();
       });
     return this.active;
   }
 }
 
 const queues = new Map<symbol, PersistenceQueue>();
+let saveNoticeVisible = false;
+
+function retrySaves(): void {
+  notify.retryingSaves();
+  void flushPersistence().catch((error) => {
+    console.error("Retry saving failed:", error);
+    if (saveNoticeVisible) notify.pendingSaves(retrySaves);
+  });
+}
+
+function updateSaveNotice(): void {
+  if (typeof window === "undefined") return;
+  const hasFailedSaves = [...queues.values()].some((queue) => queue.hasFailedSaves);
+  if (hasFailedSaves === saveNoticeVisible) return;
+  saveNoticeVisible = hasFailedSaves;
+  if (hasFailedSaves) notify.pendingSaves(retrySaves);
+  else notify.dismissSaveNotice();
+}
 
 export function registerPersistenceQueue(queue: PersistenceQueue): () => void {
   const token = Symbol();
   queues.set(token, queue);
-  return () => queues.delete(token);
+  updateSaveNotice();
+  return () => {
+    queues.delete(token);
+    updateSaveNotice();
+  };
 }
 
 /** Backups must include edits that have not reached their debounce deadline. */
@@ -115,8 +150,8 @@ export async function flushPersistence(): Promise<void> {
 
 /**
  * Backups are the recovery path when saving itself is broken (for example a
- * corrupt index that makes every queued save fail). Report the failure but
- * still snapshot the files that did reach storage.
+ * corrupt index that makes every queued save fail). Let the export snapshot
+ * saved files and report the incomplete result if it can create the archive.
  */
 export async function flushForBackup(): Promise<boolean> {
   try {
@@ -124,10 +159,6 @@ export async function flushForBackup(): Promise<boolean> {
     return true;
   } catch (error) {
     console.warn("Some unsaved changes could not be included in this backup:", error);
-    notify.error(
-      "Backup contains saved data only",
-      "Some recent changes could not be saved and are missing from this backup.",
-    );
     return false;
   }
 }

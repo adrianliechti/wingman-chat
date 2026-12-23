@@ -245,7 +245,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
   const deleteAllData = async () => {
     if (
       !(await confirm({
-        title: "Delete all data?",
+        title: "Delete data from this browser?",
         message: "This permanently removes every chat, agent, image, skill, and setting. It can't be undone.",
         danger: true,
       }))
@@ -256,9 +256,9 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
     if (
       !(await confirm({
         title: "Are you absolutely sure?",
-        message: "This is your final warning. All data will be permanently deleted and cannot be recovered.",
+        message: "This permanently deletes the data stored in this browser. Your online backup is kept.",
         danger: true,
-        confirmLabel: "Delete everything",
+        confirmLabel: "Delete local data",
       }))
     ) {
       return;
@@ -270,7 +270,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
       window.location.reload();
     } catch (error) {
       console.error("Delete all failed:", error);
-      notify.error("Couldn't delete all data", "Some data may remain. Reload before continuing.");
+      notify.error("Couldn't delete all data", error);
     }
   };
 
@@ -327,7 +327,22 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
     setIsRebuildingIndexes(false);
   };
 
-  const exportSelectedBackup = async () => {
+  const exportBackup = async (folders?: string[]) => {
+    setIsExporting(true);
+    setExportProgress(0);
+    try {
+      const filename = `wingman-backup-${new Date().toISOString().split("T")[0]}.zip`;
+      if (folders) await downloadFoldersAsZip(folders, filename, setExportProgress);
+      else await downloadFolderAsZip("/", filename, setExportProgress);
+    } catch (error) {
+      console.error("Backup download failed:", error);
+      notify.error("Couldn't download the backup");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const exportSelectedBackup = () => {
     const folders = [
       ...(backupSelection.chats ? ["chats", "drafts"] : []),
       ...(backupSelection.projects ? ["projects"] : []),
@@ -338,33 +353,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
       ...(backupSelection.skills ? ["skills"] : []),
       ...(backupSelection.plugins ? ["plugins"] : []),
     ];
-    if (!folders.length) return;
-
-    setIsExporting(true);
-    setExportProgress(0);
-    try {
-      await downloadFoldersAsZip(
-        folders,
-        `wingman-backup-${new Date().toISOString().split("T")[0]}.zip`,
-        setExportProgress,
-      );
-    } catch (error) {
-      console.error("Export failed:", error);
-      notify.error("Couldn't export data", error);
-    }
-    setIsExporting(false);
-  };
-
-  const exportEverythingBackup = async () => {
-    setIsExporting(true);
-    setExportProgress(0);
-    try {
-      await downloadFolderAsZip("/", `wingman-backup-${new Date().toISOString().split("T")[0]}.zip`, setExportProgress);
-    } catch (error) {
-      console.error("Export failed:", error);
-      notify.error("Couldn't export data", error);
-    }
-    setIsExporting(false);
+    if (folders.length) void exportBackup(folders);
   };
 
   const deleteAgents = async () => {
@@ -830,7 +819,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
                                 <div className="grid grid-cols-2 gap-2">
                                   <button
                                     type="button"
-                                    onClick={() => void exportEverythingBackup()}
+                                    onClick={() => void exportBackup()}
                                     disabled={isExporting || isRestoring}
                                     className="relative w-full flex items-center justify-center gap-2 overflow-hidden rounded-lg border border-neutral-300/50 bg-white/50 px-3 py-2.5 text-xs font-medium max-sm:press max-sm:rounded-xl max-sm:py-3 max-sm:text-[15px] text-neutral-700 transition-colors hover:bg-neutral-100/50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700/50 dark:bg-neutral-800/50 dark:text-neutral-300 dark:hover:bg-neutral-700/50"
                                   >
@@ -1078,7 +1067,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
                                     </div>
                                     <button
                                       type="button"
-                                      onClick={() => void exportSelectedBackup()}
+                                      onClick={exportSelectedBackup}
                                       disabled={
                                         isExporting ||
                                         isRestoring ||
@@ -1308,7 +1297,7 @@ export function SettingsDrawer({ isOpen, onClose, showAdvanced, initialSection }
                             >
                               <Trash2 size={16} className="shrink-0" />
                               <div className="min-w-0">
-                                <div className="font-medium">Delete all data</div>
+                                <div className="font-medium">Delete data from this browser</div>
                                 <div className="text-xs text-red-600/70 dark:text-red-400/70 truncate">
                                   Permanently remove all chats, agents, and settings
                                 </div>

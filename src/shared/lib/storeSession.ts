@@ -18,6 +18,7 @@ import {
   recordBackupAccount,
 } from "./backupReset";
 import { invalidateBackupSessions, isBackupSessionCurrent, withBackupStorage } from "./backupLifecycle";
+import { isStorageUnavailable } from "./storageErrors";
 import { onChatBackupReady } from "./chatBackupActivity";
 import { ChatSync } from "./chatSync";
 import * as api from "./storeClient";
@@ -222,7 +223,8 @@ export async function initSession(): Promise<Session> {
           return session;
         } catch (error) {
           console.warn("Remembered device requires another unlock", error);
-          await forgetBackup();
+          // Local storage failing says nothing about the device key.
+          if (!isStorageUnavailable(error)) await forgetBackup();
         }
       }
       if (!state) {

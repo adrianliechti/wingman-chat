@@ -358,6 +358,61 @@ for (const mode of [
   });
 }
 
+test("reports the outcome of a ZIP export when recent edits could not be saved", async ({ page }) => {
+  await configure(page, false, false);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByRole("button", { name: "Profile", exact: true }).click();
+  const name = settings.getByLabel("Your name", { exact: true });
+  await name.fill("Saved name");
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        const handle = await root.getFileHandle("profile.json").catch(() => undefined);
+        return handle && (await (await handle.getFile()).text());
+      }),
+    )
+    .toContain("Saved name");
+
+  const unblockReads = await page.evaluateHandle(() => {
+    // The replacements invoke each saved method with its original receiver.
+    // oxlint-disable-next-line typescript/unbound-method
+    const getFile = FileSystemFileHandle.prototype.getFile;
+    // oxlint-disable-next-line typescript/unbound-method
+    const createWritable = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.getFile = function () {
+      if (this.name === "profile.json") return Promise.reject(new Error("Simulated browser read failure"));
+      return getFile.call(this);
+    };
+    FileSystemFileHandle.prototype.createWritable = function (...args) {
+      if (this.name === "profile.json") return Promise.reject(new DOMException("Test quota", "QuotaExceededError"));
+      return createWritable.apply(this, args);
+    };
+    return () => {
+      FileSystemFileHandle.prototype.getFile = getFile;
+    };
+  });
+  await name.fill("Unsaved name");
+  await page.getByText("Some changes haven’t been saved", { exact: true }).waitFor();
+  await settings.getByRole("button", { name: "Backup", exact: true }).click();
+  const download = settings.getByRole("button", { name: "Download backup", exact: true });
+  const partial = page.getByText("Recent edits may be missing from this backup", { exact: true });
+  await download.click();
+  await expect(page.getByText("Couldn't download the backup", { exact: true })).toBeVisible();
+  await expect(page.getByText("Simulated browser read failure", { exact: true })).toHaveCount(0);
+  await expect(partial).toHaveCount(0);
+
+  await unblockReads.evaluate((unblock) => unblock());
+  const downloading = page.waitForEvent("download");
+  await download.click();
+  const archive = await JSZip.loadAsync(await readFile((await (await downloading).path())!));
+  expect(JSON.parse(await archive.file("profile.json")!.async("string"))).toMatchObject({ name: "Saved name" });
+  await expect(partial).toBeVisible();
+});
+
 test("a downloaded ZIP merges through Settings and both tabs can open restored data", async ({
   page,
   context,

@@ -45,6 +45,20 @@ describe("stale File snapshots", () => {
     expect(await opfs.readText("draft.txt")).toBeUndefined();
   });
 
+  it("retries Chromium's InvalidStateError for a changed snapshot", async () => {
+    let calls = 0;
+    const read = vi.fn(async () => {
+      if (calls++ === 0)
+        throw new DOMException(
+          "An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.",
+          "InvalidStateError",
+        );
+      return "ok";
+    });
+    expect(await opfs.retryStaleRead(read)).toBe("ok");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry other errors", async () => {
     const read = vi.fn(async () => {
       throw new DOMException("Quota exceeded", "QuotaExceededError");

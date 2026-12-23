@@ -58,15 +58,18 @@ test("first backup with a second tab open preserves 128 chats, 60 agents and lar
   await expect(chatRow).toBeVisible();
   await page.bringToFront();
 
-  const posts: string[] = [];
+  const uploads: string[] = [];
   page.on("request", (request) => {
-    if (request.method() === "POST") posts.push(new URL(request.url()).pathname);
+    if (["POST", "PUT"].includes(request.method()))
+      uploads.push(`${request.method()} ${new URL(request.url()).pathname}`);
   });
   await choosePin(page);
   await page.getByText("1 file kept on this device only", { exact: true }).click();
   await expect(page.getByText(`${oversized} exceeds the 256 MiB backup limit.`)).toBeVisible();
-  expect(posts.filter((path) => path === "/api/v1/store/chats/append").length).toBeGreaterThan(1);
-  expect(posts.filter((path) => path === "/api/v1/store/files").length).toBeGreaterThan(1);
+  expect(uploads.filter((upload) => upload === "POST /api/v1/store/chats/append").length).toBeGreaterThan(1);
+  // Small files share one batch; the large documents upload on their own.
+  expect(uploads.filter((upload) => upload === "POST /api/v1/store/files").length).toBeGreaterThan(0);
+  expect(uploads.filter((upload) => upload.startsWith("PUT /api/v1/store/files/")).length).toBeGreaterThan(1);
   await peer.bringToFront();
   await expect(chatRow).toBeVisible();
   await peer.getByRole("button", { name: "Close sidebar", exact: true }).click();

@@ -24,6 +24,7 @@ import { exportSingleAgentAsZip, triggerAgentImport } from "@/features/settings/
 import { useBreakpoint } from "@/shared/hooks/useMediaQuery";
 import { cn } from "@/shared/lib/cn";
 import { confirm } from "@/shared/lib/confirm";
+import { notify } from "@/shared/lib/notify";
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem, MenuButton } from "@/shared/ui/DropdownMenu";
 import { FilesSection } from "./FilesSection";
 import { InstructionsSection } from "./InstructionsSection";
@@ -496,7 +497,12 @@ export function AgentDrawer() {
         <AgentDetails
           key={currentAgent.id}
           agent={currentAgent}
-          onExport={() => exportSingleAgentAsZip(currentAgent.id, { name: currentAgent.name })}
+          onExport={() => {
+            void exportSingleAgentAsZip(currentAgent.id, { name: currentAgent.name }).catch((error) => {
+              console.error("Agent download failed:", error);
+              notify.error("Couldn't download the agent");
+            });
+          }}
           onDelete={async () => {
             if (
               !(await confirm({

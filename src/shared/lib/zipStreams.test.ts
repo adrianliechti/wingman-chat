@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { afterEach, expect, it, vi } from "vitest";
 import { notify } from "./notify";
+import * as persistence from "./persistence";
 import { downloadBlob } from "./utils";
 import { downloadZip, saveZip } from "./zipStreams";
 
@@ -9,6 +10,7 @@ vi.mock("./notify", () => ({ notify: { success: vi.fn(), warning: vi.fn(), error
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("opens the picker before building the ZIP and streams a valid archive with backpressure", async () => {
@@ -142,18 +144,25 @@ it("retries a locked file once and keeps the archive the user chose", async () =
   expect(await archive.file("a.txt")!.async("string")).toBe("content");
 });
 
-it("downloads the backup when the chosen folder stays unwritable", async () => {
-  const error = new DOMException("The file is locked", "NoModificationAllowedError");
-  const createWritable = vi.fn(async () => new WritableStream({ write: () => Promise.reject(error) }));
-  vi.stubGlobal("window", { showSaveFilePicker: async () => ({ createWritable }) });
-  await saveZip("backup.zip", async () => new JSZip().file("a.txt", "content"));
-  expect(createWritable).toHaveBeenCalledTimes(2);
-  expect(notify.warning).toHaveBeenCalledOnce();
-  const [blob, filename] = vi.mocked(downloadBlob).mock.calls[0];
-  expect(filename).toBe("backup.zip");
-  const archive = await JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
-  expect(await archive.file("a.txt")!.async("string")).toBe("content");
-});
+it.each([
+  [true, "The chosen file couldn’t be written."],
+  [false, "The chosen file couldn’t be written. Recent edits may be missing."],
+])(
+  "gives one browser-download notice when the chosen file stays unwritable and all edits saved is %s",
+  async (saved, description) => {
+    vi.spyOn(persistence, "flushForBackup").mockResolvedValueOnce(saved);
+    const error = new DOMException("The file is locked", "NoModificationAllowedError");
+    const createWritable = vi.fn(async () => new WritableStream({ write: () => Promise.reject(error) }));
+    vi.stubGlobal("window", { showSaveFilePicker: async () => ({ createWritable }) });
+    await saveZip("backup.zip", async () => new JSZip().file("a.txt", "content"));
+    expect(createWritable).toHaveBeenCalledTimes(2);
+    expect(notify.warning).toHaveBeenCalledExactlyOnceWith("Backup sent to browser downloads", description);
+    const [blob, filename] = vi.mocked(downloadBlob).mock.calls[0];
+    expect(filename).toBe("backup.zip");
+    const archive = await JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
+    expect(await archive.file("a.txt")!.async("string")).toBe("content");
+  },
+);
 
 it("does not announce a fallback download when generating or delivering it fails", async () => {
   const error = new Error("Download failed");

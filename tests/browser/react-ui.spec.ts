@@ -1418,7 +1418,7 @@ test("search opens the matching passage, highlights it and allows returning to l
   expect(Math.abs(menu.y + menu.height / 2 - title.y - title.height / 2)).toBeLessThan(3);
 
   const titleScroll = result.locator(".chat-title-scroll");
-  await expect(titleScroll).toHaveCSS("animation-delay", "0.7s");
+  await expect(titleScroll).toHaveCSS("transition-delay", "0.7s");
   await titleScroll.evaluate((element) => element.getAnimations()[0].finish());
   const titleEnd = () => expect.poll(() => rightEdge(titleScroll)).toBeCloseTo(title.x + title.width, 0);
   await titleEnd();

@@ -5,6 +5,7 @@ import { inferContentTypeFromPath } from "./fileTypes";
 import { stopPersistence, withPersistenceLock } from "./persistence";
 import { decodeDataURL, readAsDataURL } from "./utils";
 import { isRebuildableCollection, salvageIndexEntries, scanFolderIndex } from "./opfs-index";
+import { isStorageUnavailable } from "./storageErrors";
 
 /**
  * OPFS Core — File/folder CRUD, index management, storage usage, and shared utilities.
@@ -80,9 +81,12 @@ function notifyMutation(path: string, kind: OpfsMutationKind): void {
 // Core OPFS Operations
 // ============================================================================
 
-let rootHandle: FileSystemDirectoryHandle | null = null;
+let rootHandle: Promise<FileSystemDirectoryHandle> | null = null;
 let storageReset = false;
 const activeWrites = new Set<Promise<unknown>>();
+
+const WRITE_ATTEMPTS = 3;
+const WRITE_RETRY_DELAY_MS = 1000;
 
 // File mutations share the tree lock; recursive deletion takes it exclusively.
 function withTreeMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -94,12 +98,27 @@ function withTreeMutation<T>(operation: () => Promise<T>): Promise<T> {
  * Get the OPFS root directory handle.
  * Caches the handle for subsequent calls.
  */
-export async function getRoot(): Promise<FileSystemDirectoryHandle> {
-  if (rootHandle) {
-    return rootHandle;
-  }
-  rootHandle = await navigator.storage.getDirectory();
+export function getRoot(): Promise<FileSystemDirectoryHandle> {
+  rootHandle ??= openRoot().catch((error) => {
+    // The next call tries again; Chromium opens a working store once its database is readable.
+    rootHandle = null;
+    throw error;
+  });
   return rootHandle;
+}
+
+// Honor the bucket selected by earlier versions.
+const STORAGE_BUCKET_KEY = "wingman:storage-bucket";
+const RECOVERY_BUCKET = "wingman-recovery";
+
+function storedBucket(): string | null {
+  return typeof localStorage === "undefined" ? null : localStorage.getItem(STORAGE_BUCKET_KEY);
+}
+
+async function openRoot(): Promise<FileSystemDirectoryHandle> {
+  const bucket = storedBucket();
+  if (bucket && navigator.storageBuckets) return (await navigator.storageBuckets.open(bucket)).getDirectory();
+  return navigator.storage.getDirectory();
 }
 
 /**
@@ -169,7 +188,15 @@ async function writeFileBlob(path: string, blob: Blob, append: boolean): Promise
 }
 
 async function writeAndNotify(dir: string, name: string, blob: Blob, append: boolean): Promise<void> {
-  await writeFileBlobUnlocked(dir, name, blob, append);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await writeFileBlobUnlocked(dir, name, blob, append);
+      break;
+    } catch (error) {
+      if (!isStorageUnavailable(error) || attempt === WRITE_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, WRITE_RETRY_DELAY_MS * attempt));
+    }
+  }
   notifyMutation(`${dir}/${name}`, "write");
 }
 
@@ -292,6 +319,11 @@ export function readBytes(path: string): Promise<Uint8Array | undefined> {
   });
 }
 
+/** Chromium reports a changed snapshot as NotReadableError or, on some platforms, InvalidStateError. */
+export function isChangedSnapshotError(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === "NotReadableError" || error.name === "InvalidStateError");
+}
+
 /** Re-run a read whose OPFS File snapshot was invalidated by a concurrent write. */
 export async function retryStaleRead<T>(read: () => Promise<T>, attempts = 3): Promise<T> {
   for (let attempt = 1; ; attempt++) {
@@ -299,8 +331,7 @@ export async function retryStaleRead<T>(read: () => Promise<T>, attempts = 3): P
       return await read();
     } catch (error) {
       // Chromium reports NotFoundError when the snapshot's file is replaced mid-read.
-      const stale =
-        error instanceof DOMException && (error.name === "NotReadableError" || error.name === "NotFoundError");
+      const stale = isChangedSnapshotError(error) || (error instanceof DOMException && error.name === "NotFoundError");
       if (attempt >= attempts || !stale) throw error;
     }
   }
@@ -483,6 +514,24 @@ export function fenceStorage(): void {
   storageReset = true;
 }
 
+async function clearRoot(root: FileSystemDirectoryHandle): Promise<void> {
+  for await (const [name] of root.entries()) {
+    await root.removeEntry(name, { recursive: true });
+    notifyMutation(name, "delete-dir");
+  }
+}
+
+async function clearRecoveryStorage(): Promise<void> {
+  const bucket = storedBucket();
+  const buckets = navigator.storageBuckets;
+  if (!buckets) {
+    if (bucket) throw new Error("This browser cannot open recovery storage.");
+    return;
+  }
+  const name = bucket ?? (await buckets.keys()).find((name) => name === RECOVERY_BUCKET);
+  if (name) await clearRoot(await (await buckets.open(name)).getDirectory());
+}
+
 /**
  * Clear all OPFS storage.
  */
@@ -495,10 +544,19 @@ export async function clearAll(): Promise<void> {
   await stopPersistence();
   await Promise.allSettled(activeWrites);
   await withPersistenceLock("opfs-tree", async () => {
-    const root = await getRoot();
-    for await (const [name] of root.entries()) {
-      await root.removeEntry(name, { recursive: true });
-      notifyMutation(name, "delete-dir");
+    const stores = ["the original browser storage", "the browser’s recovery storage"];
+    const results = await Promise.allSettled([
+      navigator.storage.getDirectory().then(clearRoot),
+      clearRecoveryStorage(),
+    ]);
+    const failures = results.flatMap((result, index) =>
+      result.status === "rejected" ? [{ store: stores[index], error: result.reason }] : [],
+    );
+    if (failures.length) {
+      throw new AggregateError(
+        failures.map(({ error }) => error),
+        `Some data may remain in ${failures.map(({ store }) => store).join(" and ")}.`,
+      );
     }
   });
   if (typeof localStorage !== "undefined") localStorage.removeItem(WORKSPACE_OWNER_KEY);

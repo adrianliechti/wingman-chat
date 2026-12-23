@@ -7,7 +7,7 @@ import { getDirectory, readText } from "@/shared/lib/opfs-core";
 import { addDirectoryToZip, getZipFolder } from "@/shared/lib/opfs-zip";
 import { addImportedFile } from "@/shared/lib/opfs-import";
 import { readZipFiles, restoreFiles, type RestoreResult } from "@/shared/lib/opfs-restore";
-import { flushForBackup, withPersistenceLock } from "@/shared/lib/persistence";
+import { withPersistenceLock } from "@/shared/lib/persistence";
 import { downloadZip } from "@/shared/lib/zipStreams";
 import { finishRestore } from "./restoreReport";
 
@@ -34,7 +34,6 @@ export async function exportSingleAgentAsZip(
 ): Promise<void> {
   const safeName = name.replace(/[^a-zA-Z0-9_-]/g, "-").toLowerCase();
   await downloadZip(`wingman-agent-${safeName}-${new Date().toISOString().split("T")[0]}.zip`, async () => {
-    await flushForBackup();
     const JSZip = (await import("jszip")).default;
     const zip = new JSZip();
     await withPersistenceLock("collection:agents", () =>

@@ -6,6 +6,7 @@ import { PersistenceQueue, registerPersistenceQueue } from "./persistence";
 import { MemoryOpfs } from "./test-support/memoryOpfs";
 import { downloadBlob } from "./utils";
 import { withChatTarget } from "./localChats";
+import { notify } from "./notify";
 
 vi.mock("./utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./utils")>()),
@@ -339,6 +340,18 @@ describe("backup and restore", () => {
     expect(attempts).toBe(2);
   });
 
+  it("retries a file whose read hit a transient InvalidStateError", async () => {
+    memory.put("chats/one/chat.json", storedChat("one"));
+    let attempts = 0;
+    memory.beforeRead = async (path) => {
+      if (path === "chats/one/chat.json" && attempts++ === 0)
+        throw new DOMException("The state had changed since it was read from disk.", "InvalidStateError");
+    };
+    const archive = await JSZip.loadAsync(await (await opfs.exportFolderAsZip("/")).arrayBuffer());
+    expect(await archive.file("chats/one/chat.json")!.async("string")).toBe(storedChat("one"));
+    expect(attempts).toBe(2);
+  });
+
   it("skips a file deleted while the export was running and reports it", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     memory.put("chats/one/chat.json", storedChat("one"));
@@ -436,23 +449,37 @@ describe("backups with damaged saved data", () => {
     expect(zip.files["chats/one/chat.json"]).toBeDefined();
   });
 
-  it("exports saved data even when a pending save keeps failing", async () => {
-    memory.put("chats/one/chat.json", storedChat("one"));
-    const queue = new PersistenceQueue(vi.fn());
-    const unregister = registerPersistenceQueue(queue);
-    queue.schedule("one", async () => {
-      throw new Error("Invalid index in chats/index.json");
-    });
-    try {
-      const backup = await opfs.exportFolderAsZip("/");
-      const zip = await JSZip.loadAsync(await backup.arrayBuffer());
-      expect(zip.files["chats/one/chat.json"]).toBeDefined();
-      await opfs.downloadFoldersAsZip(["chats"], "backup.zip");
-      expect(vi.mocked(downloadBlob).mock.calls.at(-1)?.[1]).toBe("backup.zip");
-    } finally {
-      unregister();
-    }
-  });
+  it.each([new Error("Invalid index"), new DOMException("Storage write failed", "InvalidStateError")])(
+    "warns that the export is incomplete when a pending save fails with %s",
+    async (error) => {
+      memory.put("chats/one/chat.json", storedChat("one"));
+      const queue = new PersistenceQueue(vi.fn());
+      const unregister = registerPersistenceQueue(queue);
+      const warn = vi.spyOn(notify, "warning");
+      queue.schedule("one", async () => {
+        throw error;
+      });
+      try {
+        const backup = await opfs.exportFolderAsZip("/");
+        const zip = await JSZip.loadAsync(await backup.arrayBuffer());
+        expect(zip.files["chats/one/chat.json"]).toBeDefined();
+        vi.mocked(downloadBlob).mockImplementationOnce(async () => {
+          expect(warn).not.toHaveBeenCalled();
+        });
+        await opfs.downloadFoldersAsZip(["chats"], "backup.zip");
+        expect(warn).toHaveBeenCalledExactlyOnceWith("Recent edits may be missing from this backup");
+        expect(vi.mocked(downloadBlob).mock.calls.at(-1)?.[1]).toBe("backup.zip");
+
+        const failedDownload = new Error("Download failed");
+        vi.mocked(downloadBlob).mockRejectedValueOnce(failedDownload);
+        await expect(opfs.downloadFolderAsZip("/", "backup.zip")).rejects.toBe(failedDownload);
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+        unregister();
+      }
+    },
+  );
 
   it("rebuilds indexes past records with invalid JSON instead of failing", async () => {
     memory.put("chats/broken/chat.json", corrupt);

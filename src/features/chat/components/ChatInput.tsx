@@ -46,6 +46,7 @@ import {
   resolveModelPresets,
 } from "@/shared/lib/modelPresets";
 import { notify } from "@/shared/lib/notify";
+import { PendingSaveError } from "@/shared/lib/persistence";
 import { readAsDataURL } from "@/shared/lib/utils";
 import type { ContentPart } from "@tanstack/ai";
 import { mediaFromDataUrl, skillRefPart, text, userMessage, type MediaPart } from "@/shared/lib/messages";
@@ -59,7 +60,7 @@ import { useAudioDevices } from "@/shell/hooks/useAudioDevices";
 import { ChatInputAddMenu } from "./ChatInputAddMenu";
 import { ChatInputAttachments } from "./ChatInputAttachments";
 import { useComposerDraft } from "../context/ComposerDraftProvider";
-import { composerDraftKey } from "../lib/composerDrafts";
+import { composerDraftKey, type ComposerDraft } from "../lib/composerDrafts";
 import { useProjects } from "@/features/projects/context/ProjectsContext";
 import { formatArtifactReference } from "./chatMessageUtils";
 import { SkillAutocomplete, SelectedSkills } from "./SkillAutocomplete";
@@ -160,6 +161,7 @@ function ChatInputBody({
   }, [isRealtimeViaToggle, voiceAvailable, isListening, startVoice]);
 
   const { draft, sending: submitting, update: updateDraft, store: draftStore } = useComposerDraft(draftKey);
+  const [failedSendDraft, setFailedSendDraft] = useState<ComposerDraft>();
   useEffect(() => () => draftStore.discard(draftKey), [draftStore, draftKey]);
   const draftLoaded = projectsLoaded;
   const content = draft.content;
@@ -351,6 +353,7 @@ function ChatInputBody({
           notify.error("Selected skill is unavailable", `Remove or reselect /${unavailable}.`);
           return;
         }
+        setFailedSendDraft(undefined);
         draftStore.setSending(draftKey, true);
         try {
           let finalAttachments: ContentPart[] = [...attachments];
@@ -398,6 +401,10 @@ function ChatInputBody({
             },
           ).catch((error) => {
             draftStore.finishSending(draft);
+            if (error instanceof PendingSaveError) {
+              setFailedSendDraft(draft);
+              return;
+            }
             notify.error("Message failed", error);
           });
         } catch (error) {
@@ -580,6 +587,11 @@ function ChatInputBody({
         </div>
       )}
       <form onSubmit={handleSubmit}>
+        {failedSendDraft === draft && (
+          <p role="status" className="mb-2 px-2 text-sm text-red-700 dark:text-red-400">
+            Message wasn’t sent. Send it again once saving works.
+          </p>
+        )}
         <div
           ref={containerRef}
           className={`relative @container contain-[layout_style] will-change-[height] ${

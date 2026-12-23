@@ -7,6 +7,7 @@ import { usePersistedState } from "./usePersistedState";
 import { publishStorageChanges } from "../lib/storageChanges";
 import { MemoryOpfs } from "../lib/test-support/memoryOpfs";
 import { writeJson } from "../lib/opfs-core";
+import { flushPersistence } from "../lib/persistence";
 
 interface Item {
   id: string;
@@ -26,9 +27,9 @@ let collection!: ReturnType<typeof usePersistentCollection<Item>>;
 let profile!: ReturnType<typeof usePersistedState<{ name: string }>>;
 let root: Root;
 const memory = new MemoryOpfs();
-function Fixture() {
+function Fixture({ profileKey = "profile.json" }: { profileKey?: string }) {
   collection = usePersistentCollection(storage, "projects");
-  profile = usePersistedState({ key: "profile.json", defaultValue: { name: "" }, debounceMs: 60_000 });
+  profile = usePersistedState({ key: profileKey, defaultValue: { name: "" }, debounceMs: 60_000 });
   return null;
 }
 beforeEach(async () => {
@@ -103,4 +104,23 @@ it("stores a newly created item with an edit queued before the first write", asy
 
   expect(storage.store).toHaveBeenCalledWith({ id: "new", title: "edited" });
   expect(collection.items).toContainEqual({ id: "new", title: "edited" });
+});
+
+it("rebases a queued settings change on the saved data when the initial read recovers", async () => {
+  const path = "recovering-profile.json";
+  memory.put(path, '{"name":"Saved"}');
+  memory.beforeRead = async (file) => {
+    if (file === path) throw new DOMException("Storage unavailable", "InvalidStateError");
+  };
+  await act(async () => root.render(<Fixture profileKey={path} />));
+  expect(profile.isLoaded).toBe(false);
+  await act(async () => {
+    profile.setValue(({ name }) => ({ name: `${name} edited` }));
+    await expect(flushPersistence()).rejects.toThrow("Could not finish saving changes");
+  });
+
+  memory.beforeRead = undefined;
+  await act(async () => flushPersistence());
+  expect(profile.value.name).toBe("Saved edited");
+  expect(await memory.files.get(path)!.text()).toBe('{"name":"Saved edited"}');
 });

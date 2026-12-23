@@ -5,6 +5,7 @@ import {
   listDirectories,
   listFiles,
   readBlob,
+  retryStaleRead,
   writeBlob,
 } from "./opfs-core";
 
@@ -20,9 +21,12 @@ export async function writeFileChanges(
   const previous = new Map<string, Blob | undefined>();
   const createdDirectories = new Set<string>();
   for (const path of [...changes.keys(), ...extraPaths]) {
-    const old = await readBlob(path);
     // An OPFS File snapshot can become unreadable when its source is changed.
-    previous.set(path, old ? new Blob([await old.arrayBuffer()]) : undefined);
+    const old = await retryStaleRead(async () => {
+      const blob = await readBlob(path);
+      return blob && new Blob([await blob.arrayBuffer()]);
+    });
+    previous.set(path, old);
     const parts = path.split("/");
     for (let i = 1; i < parts.length; i++) {
       const parent = parts.slice(0, i).join("/");

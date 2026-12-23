@@ -46,7 +46,7 @@ export const test = base.extend<{ liveReset: void }, { backupServer: string }>({
       const directory = await mkdtemp(path.join(os.tmpdir(), "wingman-backup-e2e-"));
       let child: ReturnType<typeof spawn> | undefined;
       try {
-        const binary = path.join(directory, "wingman");
+        const binary = path.join(directory, process.platform === "win32" ? "wingman.exe" : "wingman");
         await promisify(execFile)("go", ["build", "-o", binary, "./tests/browser/testserver"], { timeout: 120_000 });
         const reservation = createServer();
         reservation.listen(0, "127.0.0.1");

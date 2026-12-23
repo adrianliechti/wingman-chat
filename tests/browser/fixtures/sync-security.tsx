@@ -1,9 +1,11 @@
 import { createRoot } from "react-dom/client";
 import { SyncSection } from "../../../src/features/settings/components/SyncSection";
 import { ConfirmHost } from "../../../src/shell/components/ConfirmHost";
+import { Toaster } from "sonner";
 import { forgetBackup } from "../../../src/shared/lib/rememberedBackup";
 import { initSession } from "../../../src/shared/lib/storeSession";
 import { loadConfig } from "../../../src/shared/config";
+import { PersistenceQueue, registerPersistenceQueue } from "../../../src/shared/lib/persistence";
 import { clearAll, deleteDirectory, deleteFile, readText, writeText } from "../../../src/shared/lib/opfs-core";
 import { loadAgents, removeAgent, storeAgent } from "../../../src/features/agent/lib/agentStorage";
 import type { Agent } from "../../../src/features/agent/types/agent";
@@ -22,6 +24,7 @@ declare global {
       clear(): Promise<void>;
       sessionStatus(): Promise<string>;
       saveChat(text: string, id?: string, options?: { updated?: string; customTitle?: string }): Promise<void>;
+      queueChat(text: string, id: string): void;
       appendChat(text: string, attachment: string, id?: string): Promise<void>;
       readChat(id?: string): Promise<Chat | undefined>;
       removeChat(id: string): Promise<void>;
@@ -33,6 +36,8 @@ declare global {
     };
   }
 }
+const queue = new PersistenceQueue((error) => console.error("Persistence failed:", error));
+registerPersistenceQueue(queue);
 window.syncSecurityE2E = {
   forgetUnlock: forgetBackup,
   save: writeText,
@@ -48,6 +53,7 @@ window.syncSecurityE2E = {
       model: null,
       messages: [userMessage(text)],
     }),
+  queueChat: (text, id) => queue.schedule(id, () => window.syncSecurityE2E.saveChat(text, id)),
   readChat: (id = "reset-chat") => readLocalChat(id, false),
   appendChat: async (message, attachment, id = "reset-chat") => {
     const chat = await readLocalChat(id);
@@ -74,5 +80,6 @@ createRoot(document.getElementById("root")!).render(
       </div>
     </main>
     <ConfirmHost />
+    <Toaster />
   </>,
 );

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { withPersistenceLock } from "@/shared/lib/persistence";
-import { reportPersistenceError, usePersistenceQueue } from "./usePersistenceQueue";
+import { usePersistenceQueue } from "./usePersistenceQueue";
 import * as opfs from "@/shared/lib/opfs";
+import { notify } from "@/shared/lib/notify";
 import { subscribeStorageChanges } from "@/shared/lib/storageChanges";
 
 /**
@@ -61,27 +62,30 @@ export function usePersistedState<T>({
     [key],
   );
 
-  useEffect(() => {
-    let active = true;
+  const load = useCallback(() => {
     const { defaultValue: initialValue, onLoad: transform } = callbacks.current;
-    session.loading ??= opfs.readJson<T>(session.key).then((data) => {
-      let value = data === undefined ? initialValue : transform ? transform(data) : data;
-      // Rebase edits made during loading onto the saved value. An explicit
-      // replacement remains a replacement; functional updates keep other fields.
-      for (const edit of session.edits) value = typeof edit === "function" ? (edit as (value: T) => T)(value) : edit;
-      session.value = value;
-      session.edits = [];
-      session.loaded = true;
-    });
-    void session.loading
-      .then(() => {
-        if (active) render((n) => n + 1);
+    session.loading ??= opfs
+      .readJson<T>(session.key)
+      .then((data) => {
+        let value = data === undefined ? initialValue : transform ? transform(data) : data;
+        // Rebase edits made during loading onto the saved value. An explicit
+        // replacement remains a replacement; functional updates keep other fields.
+        for (const edit of session.edits) value = typeof edit === "function" ? (edit as (value: T) => T)(value) : edit;
+        session.value = value;
+        session.edits = [];
+        session.loaded = true;
+        render((n) => n + 1);
       })
-      .catch(reportPersistenceError);
-    return () => {
-      active = false;
-    };
+      .catch((error) => {
+        session.loading = undefined;
+        throw error;
+      });
+    return session.loading;
   }, [session]);
+
+  useEffect(() => {
+    void load().catch((error) => notify.error("Couldn't load saved settings", error));
+  }, [load]);
 
   useEffect(() => {
     let active = true;
@@ -90,7 +94,7 @@ export function usePersistedState<T>({
       if (!paths.includes(session.key)) return;
       const current = ++request;
       const refresh = async () => {
-        await session.loading;
+        await load();
         if (queue.hasPending(session.key)) return;
         const before = session.value;
         const data = await opfs.readJson<T>(session.key);
@@ -99,13 +103,13 @@ export function usePersistedState<T>({
         session.value = data === undefined ? defaultValue : onLoad ? onLoad(data) : data;
         render((n) => n + 1);
       };
-      void refresh().catch(reportPersistenceError);
+      void refresh().catch((error) => notify.error("Couldn't load saved settings", error));
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [queue, session]);
+  }, [load, queue, session]);
 
   const setValue = useCallback<React.Dispatch<React.SetStateAction<T>>>(
     (edit) => {
@@ -115,7 +119,7 @@ export function usePersistedState<T>({
       const snapshot = session.value;
       const transform = callbacks.current.onSave;
       queue.schedule(session.key, async () => {
-        await session.loading;
+        await load();
         const value = deferSnapshot ? session.value : snapshot;
         const stored = transform ? transform(value) : value;
         await withPersistenceLock("collection:profile", () =>
@@ -124,13 +128,13 @@ export function usePersistedState<T>({
       });
       render((n) => n + 1);
     },
-    [queue, session],
+    [load, queue, session],
   );
 
   const flush = useCallback(async () => {
-    await session.loading;
+    await load();
     await queue.flushRecord(session.key);
-  }, [queue, session]);
+  }, [load, queue, session]);
 
   return { value: session.value, setValue, isLoaded: session.loaded, flush };
 }

@@ -8,9 +8,9 @@
 import type JSZip from "jszip";
 import { withArtifactWorkspaceLock } from "@/features/artifacts/lib/workspaceCoordinator";
 import { parseSkillFileForImport } from "@/features/skills/lib/skillParser";
-import { fileExists, getDirectory, getRoot } from "./opfs-core";
-import { saveZip, generateZipBlob } from "./zipStreams";
-import { flushForBackup, withPersistenceLock } from "./persistence";
+import { fileExists, getDirectory, getRoot, isChangedSnapshotError } from "./opfs-core";
+import { exportZipBlob, saveZip } from "./zipStreams";
+import { withPersistenceLock } from "./persistence";
 import { STORAGE_COLLECTIONS } from "./opfs-index";
 import { readPendingTarget, withChatTarget } from "./localChats";
 import { readZipFiles, restoreFiles, type RestoreResult } from "./opfs-restore";
@@ -44,7 +44,7 @@ async function readFileForZip(
         console.warn(`Skipped a file that was deleted while the backup was running: ${path}`);
         return undefined;
       }
-      if (error.name !== "NotReadableError" || attempt === SNAPSHOT_READ_ATTEMPTS) throw error;
+      if (!isChangedSnapshotError(error) || attempt === SNAPSHOT_READ_ATTEMPTS) throw error;
       await new Promise((resolve) => setTimeout(resolve, SNAPSHOT_RETRY_DELAY_MS));
     }
   }
@@ -124,7 +124,6 @@ async function createFolderZip(folderPath: string): Promise<JSZip> {
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
 
-  await flushForBackup();
   const collection = folderPath.split("/").filter(Boolean)[0];
   // Same lock order as restoreFiles so an export and a restore in two tabs
   // cannot wait on each other forever.
@@ -149,7 +148,7 @@ async function createFolderZip(folderPath: string): Promise<JSZip> {
 }
 
 export async function exportFolderAsZip(folderPath: string, onProgress?: ZipProgressHandler): Promise<Blob> {
-  return generateZipBlob(await createFolderZip(folderPath), onProgress);
+  return exportZipBlob(() => createFolderZip(folderPath), onProgress);
 }
 
 type InferredRecord = { collection: "chats" | "agents" | "skills" | "projects"; id?: string };
@@ -274,8 +273,6 @@ export async function downloadFoldersAsZip(
     async () => {
       const JSZip = (await import("jszip")).default;
       const zip = new JSZip();
-      await flushForBackup();
-
       const snapshot = async () => {
         const root = await getRoot();
         for (const path of paths) {
